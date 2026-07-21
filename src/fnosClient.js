@@ -1,0 +1,288 @@
+import forge from "node-forge";
+import { buildEndpoint } from "./config.js";
+
+const textEncoder = new TextEncoder();
+
+function base64FromBytes(bytes) {
+  let binary = "";
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return btoa(binary);
+}
+
+function bytesFromBase64(value) {
+  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+}
+
+function randomBytes(length) {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return bytes;
+}
+
+function toBinary(bytes) {
+  let binary = "";
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return binary;
+}
+
+function fromBinary(binary) {
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function generateReqid() {
+  const timestamp = Date.now().toString();
+  const random = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  return `${timestamp}${random}`;
+}
+
+function generateDid() {
+  const part = () => btoa(String(Math.random())).replaceAll("=", "").slice(0, 15).toLowerCase();
+  return `${btoa(String(Date.now())).replaceAll("=", "").toLowerCase()}-${part()}-${part()}`;
+}
+
+function normalizeEndpoint(endpoint, useSsl) {
+  const trimmed = endpoint.trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
+  if (trimmed.startsWith("ws://") || trimmed.startsWith("wss://")) {
+    return [`${trimmed}/websocket?type=main`];
+  }
+  if (trimmed.startsWith("http://")) {
+    return [`ws://${trimmed.slice(7)}/websocket?type=main`];
+  }
+  if (trimmed.startsWith("https://")) {
+    return [`wss://${trimmed.slice(8)}/websocket?type=main`];
+  }
+  const primary = `${useSsl ? "wss" : "ws"}://${trimmed}/websocket?type=main`;
+  const fallback = `${useSsl ? "ws" : "wss"}://${trimmed}/websocket?type=main`;
+  return [primary, fallback];
+}
+
+function timeout(ms, label) {
+  return new Promise((_, reject) => {
+    setTimeout(() => reject(new Error(`${label}超时`)), ms);
+  });
+}
+
+function normalizePublicKey(publicKey) {
+  if (publicKey.includes("BEGIN PUBLIC KEY")) {
+    return publicKey;
+  }
+  return `-----BEGIN PUBLIC KEY-----\n${publicKey.match(/.{1,64}/g).join("\n")}\n-----END PUBLIC KEY-----`;
+}
+
+export class FnosClient {
+  constructor({ endpoint, username, password, useSsl }) {
+    this.endpoint = endpoint || buildEndpoint(arguments[0]);
+    this.username = username;
+    this.password = password;
+    this.useSsl = useSsl;
+    this.ws = null;
+    this.publicKey = null;
+    this.sessionId = null;
+    this.aesKey = null;
+    this.iv = null;
+    this.secret = null;
+    this.pending = new Map();
+    this.loginReqid = null;
+  }
+
+  async connect() {
+    const urls = normalizeEndpoint(this.endpoint, this.useSsl);
+    let lastError = null;
+    for (const url of urls) {
+      try {
+        await this.openSocket(url);
+        return;
+      } catch (error) {
+        lastError = error;
+        this.ws?.close();
+        this.ws = null;
+      }
+    }
+    throw lastError || new Error("WebSocket 连接失败");
+  }
+
+  async openSocket(url) {
+    this.ws = new WebSocket(url);
+    this.ws.addEventListener("message", (event) => this.handleMessage(event.data));
+
+    await Promise.race([
+      new Promise((resolve, reject) => {
+        this.ws.addEventListener("open", resolve, { once: true });
+        this.ws.addEventListener("error", () => reject(new Error(`WebSocket 连接失败：${url}`)), { once: true });
+      }),
+      timeout(5000, "连接")
+    ]);
+
+    await this.sendRaw({ reqid: generateReqid(), req: "util.crypto.getRSAPub" });
+    await Promise.race([
+      new Promise((resolve, reject) => {
+        const started = Date.now();
+        const timer = setInterval(() => {
+          if (this.publicKey && this.sessionId) {
+            clearInterval(timer);
+            resolve();
+          } else if (Date.now() - started > 5000) {
+            clearInterval(timer);
+            reject(new Error("获取飞牛加密参数失败"));
+          }
+        }, 50);
+      }),
+      timeout(5200, "初始化")
+    ]);
+  }
+
+  async login() {
+    const payload = {
+      reqid: generateReqid(),
+      user: this.username,
+      password: this.password,
+      stay: true,
+      deviceType: "Browser",
+      deviceName: "Chrome Extension",
+      did: generateDid(),
+      req: "user.login",
+      si: this.sessionId
+    };
+    this.loginReqid = payload.reqid;
+    const response = await this.waitFor(payload.reqid, () => this.sendRaw(this.encryptAuthPayload(payload)), 10000);
+    if (response?.twofaRequired || response?.isBindTwofaSecret) {
+      throw new Error("账号开启了两步验证，当前原型暂未支持 2FA 登录");
+    }
+    if (response?.result !== "succ" || !response.secret) {
+      throw new Error(response?.msg || response?.errmsg || "登录失败");
+    }
+    this.secret = this.decryptLoginSecret(response.secret);
+    if (!this.secret) {
+      throw new Error("登录成功但 secret 解密失败");
+    }
+    return response;
+  }
+
+  async getDashboard() {
+    const [general, storage, network, cpu, mem, disk, gpu, uptime, dockerStats] = await Promise.allSettled([
+      this.request("appcgi.resmon.gen", { item: ["storeSpeed", "netSpeed", "cpuBusy", "memPercent", "cpuTemperature"] }),
+      this.request("stor.getUserStorage", { spaceInfo: true, storInfo: true, quotaInfo: false }),
+      this.request("appcgi.resmon.net", {}),
+      this.request("appcgi.resmon.cpu", {}),
+      this.request("appcgi.resmon.mem", {}),
+      this.request("appcgi.resmon.disk", {}),
+      this.request("appcgi.resmon.gpu", {}),
+      this.request("appcgi.sysinfo.getUptime", {}),
+      this.request("appcgi.dockermgr.stats", {})
+    ]);
+    return {
+      general: general.status === "fulfilled" ? general.value : null,
+      storage: storage.status === "fulfilled" ? storage.value : null,
+      network: network.status === "fulfilled" ? network.value : null,
+      cpu: cpu.status === "fulfilled" ? cpu.value : null,
+      mem: mem.status === "fulfilled" ? mem.value : null,
+      disk: disk.status === "fulfilled" ? disk.value : null,
+      gpu: gpu.status === "fulfilled" ? gpu.value : null,
+      uptime: uptime.status === "fulfilled" ? uptime.value : null,
+      dockerStats: dockerStats.status === "fulfilled" ? dockerStats.value : null
+    };
+  }
+
+  async getDockerContainers() {
+    return this.request("appcgi.dockermgr.containerList", { all: true });
+  }
+
+  async getDockerStats() {
+    return this.request("appcgi.dockermgr.stats", {});
+  }
+
+  async request(req, payload = {}) {
+    const reqid = generateReqid();
+    const body = { ...payload, req, reqid };
+    const json = JSON.stringify(body);
+    const signature = await this.sign(json);
+    return this.waitFor(reqid, () => this.ws.send(signature + json), 10000);
+  }
+
+  waitFor(reqid, send, ms) {
+    const promise = new Promise((resolve, reject) => {
+      this.pending.set(reqid, { resolve, reject });
+      send();
+    });
+    return Promise.race([
+      promise,
+      timeout(ms, "请求").finally(() => this.pending.delete(reqid))
+    ]);
+  }
+
+  async sendRaw(message) {
+    this.ws.send(JSON.stringify(message));
+  }
+
+  handleMessage(message) {
+    let data;
+    try {
+      data = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (data.pub && data.si) {
+      this.publicKey = data.pub;
+      this.sessionId = data.si;
+      this.sendRaw({ reqid: generateReqid(), req: "appcgi.sysinfo.getHostName" });
+      return;
+    }
+    if (data.res === "pong") {
+      return;
+    }
+    if (data.reqid && this.pending.has(data.reqid)) {
+      const pending = this.pending.get(data.reqid);
+      this.pending.delete(data.reqid);
+      pending.resolve(data);
+    }
+  }
+
+  encryptAuthPayload(payload) {
+    this.aesKey = randomBytes(32);
+    this.iv = randomBytes(16);
+
+    const publicKey = forge.pki.publicKeyFromPem(normalizePublicKey(this.publicKey));
+    const encryptedKey = publicKey.encrypt(toBinary(this.aesKey), "RSAES-PKCS1-V1_5");
+
+    const cipher = forge.cipher.createCipher("AES-CBC", toBinary(this.aesKey));
+    cipher.start({ iv: toBinary(this.iv) });
+    cipher.update(forge.util.createBuffer(JSON.stringify(payload)));
+    cipher.finish();
+
+    return {
+      req: "encrypted",
+      iv: base64FromBytes(this.iv),
+      rsa: btoa(encryptedKey),
+      aes: btoa(cipher.output.getBytes())
+    };
+  }
+
+  decryptLoginSecret(encryptedSecret) {
+    const decipher = forge.cipher.createDecipher("AES-CBC", toBinary(this.aesKey));
+    decipher.start({ iv: toBinary(this.iv) });
+    decipher.update(forge.util.createBuffer(toBinary(bytesFromBase64(encryptedSecret))));
+    const ok = decipher.finish();
+    if (!ok) return "";
+    return base64FromBytes(fromBinary(decipher.output.getBytes()));
+  }
+
+  async sign(json) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      bytesFromBase64(this.secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const signature = await crypto.subtle.sign("HMAC", key, textEncoder.encode(json));
+    return base64FromBytes(new Uint8Array(signature));
+  }
+
+  close() {
+    this.ws?.close();
+  }
+}

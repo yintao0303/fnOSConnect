@@ -1,0 +1,17 @@
+{
+  "name": "fnosconnect",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && cp manifest.json dist/manifest.json && cp content.js dist/content.js && cp background.js dist/background.js && cp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md && mkdir -p dist/images && cp images/* dist/images/",
+    "dev": "vite build --watch"
+  },
+  "dependencies": {
+    "lucide-static": "^1.24.0",
+    "node-forge": "^1.3.1"
+  },
+  "devDependencies": {
+    "vite": "^7.0.4"
+  }
+}

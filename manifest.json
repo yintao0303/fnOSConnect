@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "飞牛 fnOS Connect 个人导航",
+  "description": "连接飞牛 fnOS，查看 NAS 运行状态，管理个人导航，并支持 Docker 服务、qBittorrent 任务和内外网切换。",
+  "version": "1.0",
+  "icons": {
+    "16": "images/fnlogo-16.png",
+    "32": "images/fnlogo-32.png",
+    "48": "images/fnlogo-48.png",
+    "128": "images/fnlogo-128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "images/fnlogo-16.png",
+      "32": "images/fnlogo-32.png",
+      "48": "images/fnlogo-48.png",
+      "128": "images/fnlogo-128.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "飞牛 fnOS Connect 个人导航"
+  },
+  "options_page": "options.html",
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

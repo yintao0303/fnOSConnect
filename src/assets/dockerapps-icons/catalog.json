@@ -1,0 +1,721 @@
+[
+  {
+    "category": "docker",
+    "icons": [
+      {
+        "name": "1panel",
+        "file": "1panel.png"
+      },
+      {
+        "name": "1panel-2",
+        "file": "1panel-2.png"
+      },
+      {
+        "name": "1panel-Pro",
+        "file": "1panel-Pro.png"
+      },
+      {
+        "name": "AdguardHome",
+        "file": "AdguardHome.png"
+      },
+      {
+        "name": "Alist",
+        "file": "Alist.png"
+      },
+      {
+        "name": "Apache",
+        "file": "Apache.png"
+      },
+      {
+        "name": "Aria2",
+        "file": "Aria2.png"
+      },
+      {
+        "name": "Bitwarden",
+        "file": "Bitwarden.png"
+      },
+      {
+        "name": "Chrome",
+        "file": "Chrome.png"
+      },
+      {
+        "name": "CloudDrive",
+        "file": "CloudDrive.png"
+      },
+      {
+        "name": "cookiecloud",
+        "file": "cookiecloud.png"
+      },
+      {
+        "name": "ddnsgo",
+        "file": "ddnsgo.png"
+      },
+      {
+        "name": "DDNSTO",
+        "file": "DDNSTO.png"
+      },
+      {
+        "name": "dnsmgr",
+        "file": "dnsmgr.png"
+      },
+      {
+        "name": "DockerCopilot",
+        "file": "DockerCopilot.png"
+      },
+      {
+        "name": "DockerCopilot-2",
+        "file": "DockerCopilot-2.png"
+      },
+      {
+        "name": "DockerCopilot-3",
+        "file": "DockerCopilot-3.png"
+      },
+      {
+        "name": "Dockge",
+        "file": "Dockge.png"
+      },
+      {
+        "name": "dos-lol",
+        "file": "dos-lol.png"
+      },
+      {
+        "name": "DPanel",
+        "file": "DPanel.png"
+      },
+      {
+        "name": "Draw",
+        "file": "Draw.png"
+      },
+      {
+        "name": "Emby",
+        "file": "Emby.png"
+      },
+      {
+        "name": "Excalidraw",
+        "file": "Excalidraw.png"
+      },
+      {
+        "name": "FileBrowser",
+        "file": "FileBrowser.png"
+      },
+      {
+        "name": "flare",
+        "file": "flare.png"
+      },
+      {
+        "name": "Flarum",
+        "file": "Flarum.png"
+      },
+      {
+        "name": "frpc",
+        "file": "frpc.png"
+      },
+      {
+        "name": "ftps",
+        "file": "ftps.png"
+      },
+      {
+        "name": "Gitea",
+        "file": "Gitea.png"
+      },
+      {
+        "name": "Grafana",
+        "file": "Grafana.png"
+      },
+      {
+        "name": "halo",
+        "file": "halo.png"
+      },
+      {
+        "name": "heimdall",
+        "file": "heimdall.png"
+      },
+      {
+        "name": "HivisionIDPhotos",
+        "file": "HivisionIDPhotos.png"
+      },
+      {
+        "name": "HomeAssistant",
+        "file": "HomeAssistant.png"
+      },
+      {
+        "name": "HomePage",
+        "file": "HomePage.png"
+      },
+      {
+        "name": "immich",
+        "file": "immich.png"
+      },
+      {
+        "name": "IYUU",
+        "file": "IYUU.png"
+      },
+      {
+        "name": "IYUU-2",
+        "file": "IYUU-2.png"
+      },
+      {
+        "name": "Jackett",
+        "file": "Jackett.png"
+      },
+      {
+        "name": "Jellyfin",
+        "file": "Jellyfin.png"
+      },
+      {
+        "name": "KMS",
+        "file": "KMS.png"
+      },
+      {
+        "name": "KodBox",
+        "file": "KodBox.png"
+      },
+      {
+        "name": "Komari",
+        "file": "Komari.png"
+      },
+      {
+        "name": "KSpeeder",
+        "file": "KSpeeder.png"
+      },
+      {
+        "name": "Lucky",
+        "file": "Lucky.png"
+      },
+      {
+        "name": "Lychee",
+        "file": "Lychee.png"
+      },
+      {
+        "name": "MariaDB",
+        "file": "MariaDB.png"
+      },
+      {
+        "name": "MaxKB",
+        "file": "MaxKB.png"
+      },
+      {
+        "name": "MediaSaber",
+        "file": "MediaSaber.png"
+      },
+      {
+        "name": "Memos",
+        "file": "Memos.png"
+      },
+      {
+        "name": "MinIO",
+        "file": "MinIO.png"
+      },
+      {
+        "name": "MoviePilot",
+        "file": "MoviePilot.png"
+      },
+      {
+        "name": "MT-Photos",
+        "file": "MT-Photos.png"
+      },
+      {
+        "name": "MySQL",
+        "file": "MySQL.png"
+      },
+      {
+        "name": "NAStool",
+        "file": "NAStool.png"
+      },
+      {
+        "name": "NAStool-2",
+        "file": "NAStool-2.png"
+      },
+      {
+        "name": "Navidrome",
+        "file": "Navidrome.png"
+      },
+      {
+        "name": "Nextcloud",
+        "file": "Nextcloud.png"
+      },
+      {
+        "name": "Nginx",
+        "file": "Nginx.png"
+      },
+      {
+        "name": "Nginx-2",
+        "file": "Nginx-2.png"
+      },
+      {
+        "name": "Node.js",
+        "file": "Node.js.png"
+      },
+      {
+        "name": "NPM",
+        "file": "NPM.png"
+      },
+      {
+        "name": "OpenList",
+        "file": "OpenList.png"
+      },
+      {
+        "name": "PHP",
+        "file": "PHP.png"
+      },
+      {
+        "name": "phpMyAdmin",
+        "file": "phpMyAdmin.png"
+      },
+      {
+        "name": "phpMyAdmin-2",
+        "file": "phpMyAdmin-2.png"
+      },
+      {
+        "name": "Plex",
+        "file": "Plex.png"
+      },
+      {
+        "name": "Plex-2",
+        "file": "Plex-2.png"
+      },
+      {
+        "name": "PostgreSQL",
+        "file": "PostgreSQL.png"
+      },
+      {
+        "name": "Python",
+        "file": "Python.png"
+      },
+      {
+        "name": "qBittorrent",
+        "file": "qBittorrent.png"
+      },
+      {
+        "name": "QD",
+        "file": "QD.png"
+      },
+      {
+        "name": "QingLong",
+        "file": "QingLong.png"
+      },
+      {
+        "name": "RustDesk",
+        "file": "RustDesk.png"
+      },
+      {
+        "name": "SiYuan",
+        "file": "SiYuan.png"
+      },
+      {
+        "name": "Sorayomi",
+        "file": "Sorayomi.png"
+      },
+      {
+        "name": "Stirling-PDF",
+        "file": "Stirling-PDF.png"
+      },
+      {
+        "name": "Sun-Panel",
+        "file": "Sun-Panel.png"
+      },
+      {
+        "name": "tachidesk",
+        "file": "tachidesk.png"
+      },
+      {
+        "name": "Tailscale",
+        "file": "Tailscale.png"
+      },
+      {
+        "name": "Transmission",
+        "file": "Transmission.png"
+      },
+      {
+        "name": "Typecho",
+        "file": "Typecho.png"
+      },
+      {
+        "name": "UPage",
+        "file": "UPage.png"
+      },
+      {
+        "name": "UpSnap",
+        "file": "UpSnap.png"
+      },
+      {
+        "name": "UptimeKuma",
+        "file": "UptimeKuma.png"
+      },
+      {
+        "name": "Vaultwarden",
+        "file": "Vaultwarden.png"
+      },
+      {
+        "name": "Vertex",
+        "file": "Vertex.png"
+      },
+      {
+        "name": "Wallos",
+        "file": "Wallos.png"
+      },
+      {
+        "name": "Wiki",
+        "file": "Wiki.png"
+      },
+      {
+        "name": "Wol",
+        "file": "Wol.png"
+      },
+      {
+        "name": "WordPress",
+        "file": "WordPress.png"
+      },
+      {
+        "name": "WordPress-2",
+        "file": "WordPress-2.png"
+      },
+      {
+        "name": "WordPress-3",
+        "file": "WordPress-3.png"
+      },
+      {
+        "name": "wxchat",
+        "file": "wxchat.png"
+      },
+      {
+        "name": "XunLei",
+        "file": "XunLei.png"
+      }
+    ]
+  },
+  {
+    "category": "nas",
+    "icons": [
+      {
+        "name": "Alpine",
+        "file": "Alpine.png"
+      },
+      {
+        "name": "ArchLinux",
+        "file": "ArchLinux.png"
+      },
+      {
+        "name": "Asustor",
+        "file": "Asustor.png"
+      },
+      {
+        "name": "CasaOS",
+        "file": "CasaOS.png"
+      },
+      {
+        "name": "CentOS",
+        "file": "CentOS.png"
+      },
+      {
+        "name": "Debian",
+        "file": "Debian.png"
+      },
+      {
+        "name": "Debian-2",
+        "file": "Debian-2.png"
+      },
+      {
+        "name": "ESXI",
+        "file": "ESXI.png"
+      },
+      {
+        "name": "fnOS",
+        "file": "fnOS.png"
+      },
+      {
+        "name": "iKuai",
+        "file": "iKuai.png"
+      },
+      {
+        "name": "iStoreOS",
+        "file": "iStoreOS.png"
+      },
+      {
+        "name": "Linkease",
+        "file": "Linkease.png"
+      },
+      {
+        "name": "Linux",
+        "file": "Linux.png"
+      },
+      {
+        "name": "MacOS",
+        "file": "MacOS.png"
+      },
+      {
+        "name": "OMV",
+        "file": "OMV.png"
+      },
+      {
+        "name": "OpenWrt",
+        "file": "OpenWrt.png"
+      },
+      {
+        "name": "PVE",
+        "file": "PVE.png"
+      },
+      {
+        "name": "QTS",
+        "file": "QTS.png"
+      },
+      {
+        "name": "Synology",
+        "file": "Synology.png"
+      },
+      {
+        "name": "TOS",
+        "file": "TOS.png"
+      },
+      {
+        "name": "TrueNAS",
+        "file": "TrueNAS.png"
+      },
+      {
+        "name": "Ubuntu",
+        "file": "Ubuntu.png"
+      },
+      {
+        "name": "UGOS",
+        "file": "UGOS.png"
+      },
+      {
+        "name": "UGOS-PRO",
+        "file": "UGOS-PRO.png"
+      },
+      {
+        "name": "UNRAID",
+        "file": "UNRAID.png"
+      },
+      {
+        "name": "UNRAID-2",
+        "file": "UNRAID-2.png"
+      },
+      {
+        "name": "UNRAID-3",
+        "file": "UNRAID-3.png"
+      },
+      {
+        "name": "Vmware",
+        "file": "Vmware.png"
+      },
+      {
+        "name": "VNC",
+        "file": "VNC.png"
+      },
+      {
+        "name": "Windows10",
+        "file": "Windows10.png"
+      },
+      {
+        "name": "Windows11",
+        "file": "Windows11.png"
+      },
+      {
+        "name": "Windows7",
+        "file": "Windows7.png"
+      },
+      {
+        "name": "WinServer",
+        "file": "WinServer.png"
+      },
+      {
+        "name": "ZimaOS",
+        "file": "ZimaOS.png"
+      },
+      {
+        "name": "Zspace",
+        "file": "Zspace.png"
+      }
+    ]
+  },
+  {
+    "category": "pt",
+    "icons": [
+      {
+        "name": "agsv",
+        "file": "agsv.png"
+      },
+      {
+        "name": "Audiences",
+        "file": "Audiences.png"
+      },
+      {
+        "name": "btschool",
+        "file": "btschool.png"
+      },
+      {
+        "name": "carpt",
+        "file": "carpt.png"
+      },
+      {
+        "name": "CHDbits",
+        "file": "CHDbits.png"
+      },
+      {
+        "name": "cyanbug",
+        "file": "cyanbug.png"
+      },
+      {
+        "name": "dajiao",
+        "file": "dajiao.png"
+      },
+      {
+        "name": "dicmusic",
+        "file": "dicmusic.png"
+      },
+      {
+        "name": "discfan",
+        "file": "discfan.png"
+      },
+      {
+        "name": "FRDS",
+        "file": "FRDS.png"
+      },
+      {
+        "name": "FSM",
+        "file": "FSM.png"
+      },
+      {
+        "name": "gpw",
+        "file": "gpw.png"
+      },
+      {
+        "name": "haidan",
+        "file": "haidan.png"
+      },
+      {
+        "name": "hdarea",
+        "file": "hdarea.png"
+      },
+      {
+        "name": "HDChina",
+        "file": "HDChina.png"
+      },
+      {
+        "name": "hddolby",
+        "file": "hddolby.png"
+      },
+      {
+        "name": "hdfans",
+        "file": "hdfans.png"
+      },
+      {
+        "name": "HDHome",
+        "file": "HDHome.png"
+      },
+      {
+        "name": "hdkyl",
+        "file": "hdkyl.png"
+      },
+      {
+        "name": "HDsky",
+        "file": "HDsky.png"
+      },
+      {
+        "name": "hdvideo",
+        "file": "hdvideo.png"
+      },
+      {
+        "name": "HHCLUB",
+        "file": "HHCLUB.png"
+      },
+      {
+        "name": "icc2022",
+        "file": "icc2022.png"
+      },
+      {
+        "name": "leaves",
+        "file": "leaves.png"
+      },
+      {
+        "name": "lemonhd",
+        "file": "lemonhd.png"
+      },
+      {
+        "name": "M-Team",
+        "file": "M-Team.png"
+      },
+      {
+        "name": "nicept",
+        "file": "nicept.png"
+      },
+      {
+        "name": "Nvme",
+        "file": "Nvme.png"
+      },
+      {
+        "name": "OpenCD",
+        "file": "OpenCD.png"
+      },
+      {
+        "name": "OurBits",
+        "file": "OurBits.png"
+      },
+      {
+        "name": "panda",
+        "file": "panda.png"
+      },
+      {
+        "name": "Pter",
+        "file": "Pter.png"
+      },
+      {
+        "name": "PTHOME",
+        "file": "PTHOME.png"
+      },
+      {
+        "name": "ptsbao",
+        "file": "ptsbao.png"
+      },
+      {
+        "name": "PTTime",
+        "file": "PTTime.png"
+      },
+      {
+        "name": "ptvicomo",
+        "file": "ptvicomo.png"
+      },
+      {
+        "name": "qingwapt",
+        "file": "qingwapt.png"
+      },
+      {
+        "name": "rousi",
+        "file": "rousi.png"
+      },
+      {
+        "name": "soulvoice",
+        "file": "soulvoice.png"
+      },
+      {
+        "name": "tjupt",
+        "file": "tjupt.png"
+      },
+      {
+        "name": "TTG",
+        "file": "TTG.png"
+      },
+      {
+        "name": "UBits",
+        "file": "UBits.png"
+      },
+      {
+        "name": "xingtan",
+        "file": "xingtan.png"
+      },
+      {
+        "name": "ying",
+        "file": "ying.png"
+      },
+      {
+        "name": "zhuque",
+        "file": "zhuque.png"
+      },
+      {
+        "name": "zmpt",
+        "file": "zmpt.png"
+      }
+    ]
+  }
+]

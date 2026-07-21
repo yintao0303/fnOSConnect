@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>fnOSConnect 设置</title>
+    <script type="module" src="/src/options.js"></script>
+  </head>
+  <body class="options">
+    <main class="settings">
+      <header>
+        <p class="eyebrow">fnOSConnect</p>
+        <h1>设置</h1>
+      </header>
+
+      <nav class="settings-tabs" aria-label="设置分类">
+        <button class="tab-button active" type="button" data-tab="account">账号</button>
+        <button class="tab-button" type="button" data-tab="nav">个人导航</button>
+        <button class="tab-button" type="button" data-tab="system">系统设置</button>
+      </nav>
+
+      <form id="settingsForm">
+        <section class="tab-panel active" data-panel="account">
+          <section class="panel">
+            <h2>连接</h2>
+            <label>
+              展示名称
+              <input id="displayName" placeholder="我的飞牛 NAS" />
+            </label>
+            <label>
+              NAS 地址
+              <input id="nasHost" placeholder="内网IP、ipv6、域名" />
+            </label>
+            <label>
+              端口
+              <input id="nasPort" inputmode="numeric" placeholder="5666" />
+            </label>
+            <div class="inline">
+              <label>
+                用户名
+                <input id="username" autocomplete="username" />
+              </label>
+              <label>
+                密码
+                <input id="password" type="password" autocomplete="current-password" />
+              </label>
+            </div>
+            <label class="check">
+              <input id="useSsl" type="checkbox" />
+              优先使用 WSS/HTTPS 连接
+            </label>
+          </section>
+        </section>
+
+        <section class="tab-panel" data-panel="nav">
+          <section class="panel nav-manager">
+            <div class="nav-manager-head">
+              <div>
+                <h2>个人导航</h2>
+                <p class="hint">维护 popup 中展示的个人导航。NAS 服务支持内外网切换，普通网站保持原地址。</p>
+              </div>
+              <div class="inline-actions">
+                <button id="loadDockerBtn" type="button" class="text-button">从 Docker 读取</button>
+                <button id="addServiceBtn" type="button" class="text-button">添加</button>
+              </div>
+            </div>
+            <div id="serviceRows" class="service-rows"></div>
+          </section>
+        </section>
+
+        <section class="tab-panel" data-panel="system">
+          <section class="panel">
+            <h2>主面板</h2>
+            <label class="setting-row">
+              <span class="setting-copy">
+                <strong>刷新频率</strong>
+                <small>主 popup 的资源信息更新间隔</small>
+              </span>
+              <select id="refreshInterval">
+                <option value="3">每 3 秒</option>
+                <option value="5">每 5 秒</option>
+                <option value="10">每 10 秒</option>
+                <option value="30">每 30 秒</option>
+              </select>
+            </label>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>主题</strong>
+                <small>设置页和 popup 的显示风格</small>
+              </span>
+              <div class="switch-tabs" role="group" aria-label="主题">
+                <button class="switch-tab theme-tab active" type="button" data-theme-mode="light">
+                  <img src="./images/sun.svg" alt="" />
+                  <span>浅色</span>
+                </button>
+                <button class="switch-tab theme-tab" type="button" data-theme-mode="dark">
+                  <img src="./images/moon.svg" alt="" />
+                  <span>深色</span>
+                </button>
+              </div>
+              <input id="darkMode" type="checkbox" hidden />
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>窗口大小</strong>
+                <small>设置主 popup 的默认展示尺寸</small>
+              </span>
+              <div class="switch-tabs" role="group" aria-label="窗口大小">
+                <button class="switch-tab size-tab active" type="button" data-popup-size="small">
+                  <img src="./images/suoxiao.svg" alt="" />
+                  <span>小尺寸</span>
+                </button>
+                <button class="switch-tab size-tab" type="button" data-popup-size="large">
+                  <img src="./images/fangda.svg" alt="" />
+                  <span>大尺寸</span>
+                </button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>Logo 动画</strong>
+                <small>正常连接播放品牌动效，连接失败切换赛博故障动画</small>
+              </span>
+              <label class="ios-switch" aria-label="启用 Logo 动画">
+                <input id="logoAnimation" type="checkbox" />
+                <span class="ios-switch-track">
+                  <span class="ios-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>内外网服务</strong>
+                <small>开启后可填写内外网地址，并在 popup 中切换 NAS 服务访问方式</small>
+              </span>
+              <label class="ios-switch" aria-label="启用内外网服务">
+                <input id="accessSwitchEnabled" type="checkbox" />
+                <span class="ios-switch-track">
+                  <span class="ios-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div id="accessModeRow" class="setting-row">
+              <span class="setting-copy">
+                <strong>服务访问方式</strong>
+                <small>只影响 NAS 服务链接，普通网站保持原地址</small>
+              </span>
+              <div class="switch-tabs" role="group" aria-label="服务访问方式">
+                <button class="switch-tab access-mode-tab active" type="button" data-access-mode="internal">
+                  <img src="./images/neiwang.svg" alt="" />
+                  <span>内网</span>
+                </button>
+                <button class="switch-tab access-mode-tab" type="button" data-access-mode="external">
+                  <img src="./images/waiwang.svg" alt="" />
+                  <span>外网</span>
+                </button>
+              </div>
+              <input id="accessMode" type="hidden" value="internal" />
+            </div>
+            <div id="accessAddresses" class="access-addresses">
+              <label class="address-card">
+                <span class="setting-copy">
+                  <strong>内网地址</strong>
+                  <small>在家中局域网访问 NAS 服务</small>
+                </span>
+                <input id="internalHost" placeholder="内网IP地址" />
+                <small id="internalHostHint" class="address-detect-hint"></small>
+              </label>
+              <label class="address-card">
+                <span class="setting-copy">
+                  <strong>外网地址</strong>
+                  <small>在外部网络访问 NAS 服务</small>
+                </span>
+                <input id="externalHost" placeholder="公网IP、ipv6、域名" />
+                <small id="externalHostHint" class="address-detect-hint"></small>
+              </label>
+            </div>
+            <div class="setting-row backup-row">
+              <span class="setting-copy">
+                <strong>配置备份</strong>
+                <small>导出个人导航、上传图标、主题和访问设置；账号密码不会包含在备份中</small>
+              </span>
+              <span class="backup-actions">
+                <button id="exportConfigBtn" class="text-button" type="button">导出配置</button>
+                <button id="importConfigBtn" class="text-button" type="button">导入配置</button>
+                <input id="importConfigFile" type="file" accept="application/json,.json" hidden />
+              </span>
+            </div>
+            <div class="setting-row danger-setting-row">
+              <span class="setting-copy">
+                <strong>重置插件</strong>
+                <small>清空账号、个人导航、忽略列表、主题和所有设置</small>
+              </span>
+              <button id="resetBtn" class="danger-button" type="button">重置插件</button>
+            </div>
+          </section>
+        </section>
+
+        <footer class="actions">
+          <button type="submit" class="primary">保存</button>
+          <button id="testBtn" type="button" data-tab-action="account">测试连接</button>
+          <button id="logoutBtn" type="button">退出登录</button>
+          <span id="saveStatus"></span>
+        </footer>
+      </form>
+    </main>
+    <div class="settings-portal" aria-hidden="true">
+      <div class="settings-portal-orbit">
+        <span class="settings-portal-logo portal-logo-back"></span>
+        <span class="settings-portal-logo portal-logo-mid"></span>
+        <span class="settings-portal-logo portal-logo-front"></span>
+      </div>
+    </div>
+    <div id="dockerModal" class="modal-backdrop" hidden>
+      <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="dockerModalTitle">
+        <header class="modal-head">
+          <div>
+            <h2 id="dockerModalTitle">从 Docker 读取</h2>
+            <p class="hint">选择要加入个人导航的容器入口。已存在的服务会保持勾选状态。</p>
+          </div>
+          <button id="dockerModalClose" class="icon-button" type="button" aria-label="关闭">×</button>
+        </header>
+        <div id="dockerServiceList" class="docker-service-list"></div>
+        <footer class="modal-actions">
+          <button id="dockerCancelBtn" type="button">取消</button>
+          <button id="dockerConfirmBtn" class="primary" type="button">加入选中服务</button>
+        </footer>
+      </section>
+    </div>
+  </body>
+</html>

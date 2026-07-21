@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>fnOSConnect</title>
+    <script type="module" src="/src/popup.js"></script>
+  </head>
+  <body class="popup">
+    <main class="shell">
+      <section id="loginView" class="login-view">
+        <header class="page-head">
+          <p class="eyebrow">fnOS NAS</p>
+          <h1>连接飞牛</h1>
+        </header>
+        <div id="loginBanner" class="banner muted" hidden></div>
+        <form id="loginForm" class="login-form">
+          <label>
+            展示名称（可选）
+            <input id="loginDisplayName" placeholder="我的飞牛 NAS" />
+          </label>
+          <label>
+            NAS 地址
+            <input id="loginHost" placeholder="内网IP、ipv6、域名" />
+          </label>
+          <label>
+            端口
+            <input id="loginPort" inputmode="numeric" placeholder="5666" />
+          </label>
+          <label>
+            用户名
+            <input id="loginUsername" autocomplete="username" />
+          </label>
+          <label>
+            密码
+            <input id="loginPassword" type="password" autocomplete="current-password" />
+          </label>
+          <label class="check">
+            <input id="loginUseSsl" type="checkbox" />
+            优先使用 WSS/HTTPS
+          </label>
+          <button class="primary" type="submit">登录</button>
+        </form>
+      </section>
+
+      <section id="navSetupView" class="nav-setup-view" hidden>
+        <header class="page-head">
+          <p class="eyebrow">fnOS NAS</p>
+          <h1>个人导航设置</h1>
+        </header>
+        <div id="setupBanner" class="banner muted">已从 Docker 读取 0 个服务，还可手动添加个人网站导航</div>
+        <div class="section-title">
+          <h2>个人导航</h2>
+          <div class="inline-actions">
+            <button id="setupLoadDockerBtn" class="text-button" type="button" hidden>从 Docker 读取</button>
+            <button id="setupAddServiceBtn" class="text-button" type="button">添加</button>
+          </div>
+        </div>
+        <div id="setupServiceRows" class="service-rows compact"></div>
+        <footer class="actions">
+          <button id="setupFinishBtn" class="primary" type="button">完成</button>
+        </footer>
+      </section>
+
+      <section id="dashboardView" class="dashboard-view" hidden>
+        <header class="console-head">
+          <div>
+            <div class="status-line">
+              <span id="popupLogo" class="popup-logo" aria-hidden="true">
+                <span class="popup-logo-layer layer-base"></span>
+                <span class="popup-logo-layer layer-scan"></span>
+                <span class="popup-logo-beam"></span>
+              </span>
+              <span id="nasName">fnOS</span>
+              <span id="onlineDot" class="status-dot pending"></span>
+            </div>
+          </div>
+          <div class="head-actions">
+            <button id="accessModeBtn" class="icon-button mode-button" title="切换内外网" aria-label="切换内外网"></button>
+            <button id="sizeBtn" class="icon-button mode-button size-button" title="切换尺寸" aria-label="切换尺寸"></button>
+            <button id="themeBtn" class="icon-button mode-button theme-button" title="切换主题" aria-label="切换主题"></button>
+            <button id="optionsBtn" class="icon-button mode-button options-button" title="设置" aria-label="设置">
+              <svg viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
+                <path d="M572.140308 43.716923c41.708308 1.260308 69.12 27.372308 89.245538 67.977846l2.087385 5.12c8.704 26.387692 20.204308 41.511385 40.054154 53.563077 20.795077 12.603077 39.817846 16.265846 61.243077 12.8 40.014769-10.121846 83.849846 2.914462 108.97723 36.745846 30.208 38.203077 51.278769 74.279385 63.133539 114.294154 15.990154 35.958154 8.349538 78.414769-16.777846 112.246154l-3.623385 4.253538c-15.36 15.517538-22.843077 34.304-22.843077 58.683077 0 24.064 7.404308 44.110769 24.615385 66.323693 27.648 29.459692 34.540308 74.200615 16.896 118.350769l-15.241846 30.444308a769.614769 769.614769 0 0 1-35.91877 64.551384l-8.270769 12.8-4.883692 6.025846c-26.663385 26.939077-69.198769 37.021538-104.211693 28.16-19.416615-3.938462-43.52 0.512-63.094153 12.36677-20.125538 12.209231-35.485538 32.177231-39.187693 50.688-9.373538 37.691077-42.023385 69.001846-81.604923 74.948923l-7.089231 0.787692-7.483076 1.851077a181.563077 181.563077 0 0 1-24.812308 3.347692c-6.301538 0.433231-11.697231 0.669538-18.904616 0.787693h-24.891076l-9.767385-0.275693-9.137231-0.512a175.182769 175.182769 0 0 1-27.569231-3.938461l-16.265846-4.332308c-33.792-9.728-58.131692-32.216615-74.200615-64.669538l-2.087385-5.12c-8.704-26.387692-20.204308-41.511385-40.054154-53.563077-20.795077-12.603077-39.817846-16.265846-61.243077-12.8-40.014769 10.121846-83.849846-2.914462-108.97723-36.745847-30.208-38.203077-51.278769-74.279385-63.133539-114.294153a101.257846 101.257846 0 0 1 18.628923-108.859077c17.211077-22.212923 24.576-42.259692 24.576-66.323693s-7.364923-44.110769-24.576-66.323692a101.179077 101.179077 0 0 1-16.896-112.600615l15.241846-30.444308c17.014154-33.358769 28.593231-53.681231 45.410462-79.123692a102.715077 102.715077 0 0 1 106.614154-38.4c24.536615 4.135385 43.559385 0.472615 64.354461-12.130462 23.473231-14.217846 35.485538-28.987077 38.596923-47.616l0.945231-5.789538 2.599385-5.277539c20.086154-40.605538 47.537231-66.717538 89.245538-67.938461a416.413538 416.413538 0 0 1 120.280616 0zM460.563692 122.092308l-7.483077 0.590769c-5.001846 1.102769-10.752 6.774154-17.565538 19.456-8.743385 40.999385-34.816 71.719385-74.24 95.625846-36.903385 22.370462-75.067077 29.696-121.304615 21.779692-10.594462-2.678154-21.425231 0.551385-25.993847 6.537847l-8.861538 13.902769c-9.964308 16.068923-18.944 32.452923-31.350154 56.832l-14.454154 28.908307-1.142154 3.15077a22.843077 22.843077 0 0 0 5.316923 20.637538l2.875077 3.268923c28.672 36.155077 42.732308 73.531077 42.732308 116.617846 0 43.126154-14.060308 80.462769-42.732308 116.617847l-2.875077 3.268923a22.449231 22.449231 0 0 0-4.096 23.945846l2.599385 6.774154c8.388923 29.696 24.891077 58.210462 50.766769 90.939077 5.789538 7.758769 16.620308 10.988308 30.326154 7.68 43.126154-7.286154 81.289846 0.039385 118.153846 22.44923 33.004308 19.968 55.020308 46.749538 69.592616 83.771077l3.465846 9.452308 2.756923 4.765538c6.537846 10.397538 14.257231 15.753846 25.718154 18.038154l8.310154 2.284308c3.938462 0.945231 9.058462 1.654154 15.241846 2.087385 4.647385 0.354462 8.900923 0.512 14.966154 0.590769l25.678769-0.078769 10.712615-0.512c8.192-0.590769 14.572308-1.654154 18.786462-3.072l6.144-2.087385h6.419692c7.68 0 16.777846-7.876923 18.432-14.336 7.876923-39.778462 37.179077-77.863385 75.264-100.942769a172.071385 172.071385 0 0 1 111.852308-23.394462l13.784615 2.363077a37.021538 37.021538 0 0 0 24.379077-5.710769c13.666462-21.070769 24.182154-40.093538 41.117539-73.728l9.924923-19.889231c4.883692-13.390769 2.756923-25.284923-3.268923-31.389538l-2.875077-3.268923c-28.672-36.155077-42.732308-73.491692-42.732308-116.578462 0-43.638154 14.572308-81.604923 43.323077-111.773538 7.286154-10.633846 9.570462-21.464615 7.522461-29.026462l-3.741538-9.846154c-8.388923-29.696-24.891077-58.210462-50.766769-90.899692-5.789538-7.798154-16.620308-11.027692-30.326154-7.719385-43.126154 7.286154-81.289846-0.039385-118.153846-22.449231-35.761231-21.622154-58.683077-51.278769-73.097846-93.341538-8.231385-15.950769-14.887385-21.897846-20.637539-21.897846l-5.592615-0.393846a339.495385 339.495385 0 0 0-102.872616 0zM512 315.076923c109.410462 0 196.923077 86.646154 196.923077 196.923077s-87.512615 196.923077-196.923077 196.923077-196.923077-86.646154-196.923077-196.923077 87.512615-196.923077 196.923077-196.923077z m0 78.769231c-66.087385 0-118.153846 51.554462-118.153846 118.153846s52.066462 118.153846 118.153846 118.153846 118.153846-51.554462 118.153846-118.153846-52.066462-118.153846-118.153846-118.153846z"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <section class="quick-actions" id="quickActions" aria-label="系统快捷入口"></section>
+
+        <section class="resource-panel" aria-label="NAS 状态">
+          <button id="resourceToggle" class="resource-summary" type="button" aria-expanded="false">
+            <span class="summary-pair disk">
+              <span class="summary-row">
+                <span class="summary-label read">R</span>
+                <b id="summaryDiskRead">--</b>
+              </span>
+              <span class="summary-row">
+                <span class="summary-label write">W</span>
+                <b id="summaryDiskWrite">--</b>
+              </span>
+            </span>
+            <span class="summary-pair network">
+              <span class="summary-row">
+                <span class="summary-label up">↑</span>
+                <b id="summaryNetUp">--</b>
+              </span>
+              <span class="summary-row">
+                <span class="summary-label down">↓</span>
+                <b id="summaryNetDown">--</b>
+              </span>
+            </span>
+            <span class="summary-pair load">
+              <span class="summary-row">
+                <span>CPU</span>
+                <b id="summaryCpu">--</b>
+              </span>
+              <span class="summary-row">
+                <span>RAM</span>
+                <b id="summaryMem">--</b>
+              </span>
+            </span>
+            <span class="summary-chevron" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M6.293 5.293a1 1 0 011.414 0L12 9.586l4.293-4.293a1 1 0 111.414 1.414l-5 5a1 1 0 01-1.414 0l-5-5a1 1 0 010-1.414zm0 7a1 1 0 011.414 0L12 16.586l4.293-4.293a1 1 0 011.414 1.414l-5 5a1 1 0 01-1.414 0l-5-5a1 1 0 010-1.414z"></path>
+              </svg>
+            </span>
+          </button>
+        </section>
+
+        <section id="resourceDetails" class="metric-grid resource-grid" aria-label="NAS 详细状态" hidden>
+          <article class="metric resource-card">
+            <div class="resource-head">
+              <img id="uptimeIcon" alt="" />
+              <strong id="resourceName">Todd</strong>
+            </div>
+            <div class="resource-body single">
+              <span class="label">本次运行</span>
+              <b id="uptimeValue">--</b>
+            </div>
+          </article>
+          <article class="metric resource-card gauge-card">
+            <div class="resource-head">
+              <img id="cpuIcon" alt="" />
+              <strong>CPU</strong>
+            </div>
+            <div class="resource-body">
+              <div>
+                <span class="label">温度</span>
+                <b id="cpuTemp">--</b>
+              </div>
+              <div class="gauge">
+                <svg viewBox="0 0 44 44" aria-hidden="true">
+                  <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
+                  <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
+                </svg>
+                <strong id="cpuValue">--</strong>
+              </div>
+            </div>
+            <span id="cpuBar" class="metric-proxy" hidden></span>
+          </article>
+          <article class="metric resource-card gauge-card">
+            <div class="resource-head">
+              <img id="memIcon" alt="" />
+              <strong>内存</strong>
+            </div>
+            <div class="resource-body">
+              <div>
+                <span class="label">已使用</span>
+                <b id="memUsed">--</b>
+              </div>
+              <div class="gauge">
+                <svg viewBox="0 0 44 44" aria-hidden="true">
+                  <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
+                  <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
+                </svg>
+                <strong id="memValue">--</strong>
+              </div>
+            </div>
+            <span id="memBar" class="metric-proxy" hidden></span>
+          </article>
+          <article class="metric resource-card">
+            <div class="resource-head">
+              <img id="netIcon" alt="" />
+              <strong>网络</strong>
+            </div>
+            <div class="resource-body split">
+              <div>
+                <span class="label">发送</span>
+                <b id="netUp">↑ --</b>
+              </div>
+              <div>
+                <span class="label">接收</span>
+                <b id="netDown">↓ --</b>
+              </div>
+            </div>
+          </article>
+          <article class="metric resource-card gauge-card gpu-card">
+            <div class="resource-head">
+              <img id="gpuIcon" alt="" />
+              <strong>GPU</strong>
+            </div>
+            <div class="resource-body">
+              <div>
+                <span class="label">温度</span>
+                <b id="gpuTemp">--</b>
+              </div>
+              <div class="gauge">
+                <svg viewBox="0 0 44 44" aria-hidden="true">
+                  <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
+                  <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
+                </svg>
+                <strong id="gpuValue">--</strong>
+              </div>
+            </div>
+          </article>
+          <article class="metric resource-card">
+            <div class="resource-head">
+              <img id="diskIcon" alt="" />
+              <strong>硬盘</strong>
+            </div>
+            <div class="resource-body split">
+              <div>
+                <span class="label">读取</span>
+                <b id="diskRead">--</b>
+              </div>
+              <div>
+                <span class="label">写入</span>
+                <b id="diskWrite">--</b>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <section>
+          <div class="section-title">
+            <h2>个人导航</h2>
+          </div>
+          <div id="services" class="service-grid launcher"></div>
+        </section>
+
+        <section class="details-grid">
+          <div class="detail-panel-wide">
+            <div class="section-title small-title">
+              <h2>容器</h2>
+            </div>
+            <div id="containers" class="detail-list"></div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>
