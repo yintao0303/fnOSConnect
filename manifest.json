@@ -20,7 +20,7 @@
     "default_title": "飞牛 fnOS Connect 个人导航"
   },
   "options_page": "options.html",
-  "permissions": ["storage", "declarativeNetRequestWithHostAccess", "windows"],
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"],
   "background": {
     "service_worker": "background.js"

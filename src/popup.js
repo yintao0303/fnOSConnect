@@ -47,7 +47,6 @@ const els = {
   onlineDot: document.querySelector("#onlineDot"),
   lastUpdated: document.querySelector("#lastUpdated"),
   options: document.querySelector("#optionsBtn"),
-  standalone: document.querySelector("#standaloneBtn"),
   theme: document.querySelector("#themeBtn"),
   size: document.querySelector("#sizeBtn"),
   accessMode: document.querySelector("#accessModeBtn"),
@@ -1188,14 +1187,6 @@ els.loginForm.addEventListener("submit", async (event) => {
 
 els.resourceToggle.addEventListener("click", () => setResourceExpanded(!resourceExpanded));
 els.options.addEventListener("click", () => chrome.runtime.openOptionsPage());
-els.standalone.addEventListener("click", () => {
-  chrome.windows.create({
-    url: chrome.runtime.getURL("popup.html"),
-    type: "popup",
-    width: normalizePopupSize(activeConfig?.popupSize) === "large" ? 720 : 430,
-    height: normalizePopupSize(activeConfig?.popupSize) === "large" ? 900 : 720
-  });
-});
 els.accessMode.addEventListener("click", async () => {
   if (!activeConfig.accessSwitchEnabled) return;
   const next = {
