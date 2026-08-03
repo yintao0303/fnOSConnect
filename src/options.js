@@ -1,4 +1,4 @@
-import { buildHttpBase, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeHttpBase, saveConfig } from "./config.js";
+import { buildHttpBase, buildInternalHttpBase, buildExternalHttpBase, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeHttpBase, saveConfig } from "./config.js";
 import { FnosClient } from "./fnosClient.js";
 import { iconByKey, iconPickerMarkup, iconVisualMarkup, serviceIconKey, setupIconPicker } from "./icons.js";
 import { QbitClient } from "./qbitClient.js";
@@ -10,7 +10,6 @@ const nasHost = document.querySelector("#nasHost");
 const nasPort = document.querySelector("#nasPort");
 const username = document.querySelector("#username");
 const password = document.querySelector("#password");
-const useSsl = document.querySelector("#useSsl");
 const darkMode = document.querySelector("#darkMode");
 const logoAnimation = document.querySelector("#logoAnimation");
 const refreshInterval = document.querySelector("#refreshInterval");
@@ -19,6 +18,8 @@ const accessMode = document.querySelector("#accessMode");
 const accessModeRow = document.querySelector("#accessModeRow");
 const internalHost = document.querySelector("#internalHost");
 const externalHost = document.querySelector("#externalHost");
+const internalPort = document.querySelector("#internalPort");
+const externalPort = document.querySelector("#externalPort");
 const internalHostHint = document.querySelector("#internalHostHint");
 const externalHostHint = document.querySelector("#externalHostHint");
 const accessAddresses = document.querySelector("#accessAddresses");
@@ -97,6 +98,8 @@ function updateAccessSettingsVisibility() {
   accessAddresses.classList.toggle("disabled", !enabled);
   internalHost.disabled = !enabled;
   externalHost.disabled = !enabled;
+  internalPort.disabled = !enabled;
+  externalPort.disabled = !enabled;
 }
 
 function parseIpv4(value = "") {
@@ -121,7 +124,7 @@ function isPrivateIpv4(parts) {
 }
 
 function classifyAccessAddress(value = "") {
-  const host = normalizeAccessHost(value, useSsl.checked);
+  const host = normalizeAccessHost(value);
   if (!host) return { type: "", host, label: "" };
   const ipv4 = parseIpv4(host);
   if (ipv4) {
@@ -195,8 +198,8 @@ function escapeAttr(value = "") {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 }
 
-function hostFromAddress(value, useSsl = false) {
-  return normalizeAccessHost(value, useSsl);
+function hostFromAddress(value) {
+  return normalizeAccessHost(value);
 }
 
 function isNasUrl(url, config) {
@@ -206,7 +209,7 @@ function isNasUrl(url, config) {
     const knownHosts = [
       config?.nasHost,
       ...(config?.accessSwitchEnabled ? [config?.internalHost, config?.externalHost] : [])
-    ].map((item) => hostFromAddress(item, config?.useSsl)).filter(Boolean);
+    ].map((item) => hostFromAddress(item)).filter(Boolean);
     return knownHosts.includes(host);
   } catch {
     return false;
@@ -256,13 +259,11 @@ function normalizeQbitConfig(value = {}, { includePassword = true } = {}) {
 function serviceAccessUrls(url = "", config = {}) {
   if (!config.accessSwitchEnabled) return { internal: "", external: "" };
   if (!isNasUrl(url, config)) return { internal: url, external: url };
-  const internalBase = config.internalHost || buildHttpBase(config);
-  const externalBase = config.externalHost || "";
   try {
     const source = new URL(url);
     const make = (base) => {
       if (!base) return "";
-      const targetBase = normalizeHttpBase(base, config.useSsl);
+      const targetBase = normalizeHttpBase(base);
       if (!targetBase) return "";
       const target = new URL(targetBase);
       source.protocol = target.protocol;
@@ -270,8 +271,8 @@ function serviceAccessUrls(url = "", config = {}) {
       return source.toString();
     };
     return {
-      internal: make(internalBase),
-      external: make(externalBase)
+      internal: make(buildInternalHttpBase(config)),
+      external: make(buildExternalHttpBase(config))
     };
   } catch {
     return { internal: "", external: "" };
@@ -604,10 +605,9 @@ function backupConfig(config) {
     version: 1,
     exportedAt: new Date().toISOString(),
     config: {
-      nasHost: normalizeAccessHost(config.nasHost, config.useSsl),
+      nasHost: normalizeAccessHost(config.nasHost),
       nasPort: String(config.nasPort || "5666").trim(),
       displayName: String(config.displayName || "").trim(),
-      useSsl: Boolean(config.useSsl),
       themeMode: config.themeMode === "dark" ? "dark" : "light",
       darkMode: config.themeMode === "dark",
       popupSize: config.popupSize === "large" ? "large" : "small",
@@ -615,8 +615,10 @@ function backupConfig(config) {
       refreshInterval: Number(config.refreshInterval) || 5,
       accessSwitchEnabled: Boolean(config.accessSwitchEnabled),
       accessMode: config.accessMode === "external" ? "external" : "internal",
-      internalHost: normalizeAccessHost(config.internalHost, config.useSsl),
-      externalHost: normalizeAccessHost(config.externalHost, config.useSsl),
+      internalHost: normalizeAccessHost(config.internalHost),
+      internalPort: String(config.internalPort || "").trim(),
+      externalHost: normalizeAccessHost(config.externalHost),
+      externalPort: String(config.externalPort || "").trim(),
       services: sanitizeServices(config.services),
       ignoredServiceOrigins: Array.isArray(config.ignoredServiceOrigins)
         ? config.ignoredServiceOrigins.map((item) => String(item || "").trim()).filter(Boolean)
@@ -626,9 +628,8 @@ function backupConfig(config) {
 }
 
 function sameConnection(a = {}, b = {}) {
-  return normalizeAccessHost(a.nasHost, a.useSsl) === normalizeAccessHost(b.nasHost, b.useSsl)
-    && String(a.nasPort || "5666").trim() === String(b.nasPort || "5666").trim()
-    && Boolean(a.useSsl) === Boolean(b.useSsl);
+  return normalizeAccessHost(a.nasHost) === normalizeAccessHost(b.nasHost)
+    && String(a.nasPort || "5666").trim() === String(b.nasPort || "5666").trim();
 }
 
 function configFromBackup(payload, currentConfig = {}) {
@@ -636,9 +637,8 @@ function configFromBackup(payload, currentConfig = {}) {
   if (!source || typeof source !== "object") throw new Error("配置文件格式不正确");
   const themeMode = source.themeMode === "dark" || source.darkMode === true ? "dark" : "light";
   const importedConnection = {
-    nasHost: normalizeAccessHost(source.nasHost, source.useSsl),
-    nasPort: String(source.nasPort || "5666").trim(),
-    useSsl: Boolean(source.useSsl)
+    nasHost: normalizeAccessHost(source.nasHost),
+    nasPort: String(source.nasPort || "5666").trim()
   };
   const keepLogin = sameConnection(importedConnection, currentConfig);
   return {
@@ -652,7 +652,6 @@ function configFromBackup(payload, currentConfig = {}) {
     nasHost: importedConnection.nasHost,
     nasPort: importedConnection.nasPort,
     displayName: String(source.displayName || "").trim(),
-    useSsl: Boolean(source.useSsl),
     themeMode,
     darkMode: themeMode === "dark",
     popupSize: source.popupSize === "large" ? "large" : "small",
@@ -660,8 +659,10 @@ function configFromBackup(payload, currentConfig = {}) {
     refreshInterval: Number(source.refreshInterval) || 5,
     accessSwitchEnabled: Boolean(source.accessSwitchEnabled),
     accessMode: source.accessMode === "external" ? "external" : "internal",
-    internalHost: normalizeAccessHost(source.internalHost, source.useSsl),
-    externalHost: normalizeAccessHost(source.externalHost, source.useSsl),
+    internalHost: normalizeAccessHost(source.internalHost),
+    internalPort: String(source.internalPort || "").trim(),
+    externalHost: normalizeAccessHost(source.externalHost),
+    externalPort: String(source.externalPort || "").trim(),
     services: sanitizeServices(source.services),
     dockerServices: [],
     ignoredServiceOrigins: Array.isArray(source.ignoredServiceOrigins)
@@ -689,7 +690,6 @@ function collect() {
     nasPort: nasPort.value.trim() || "5666",
     username: username.value.trim(),
     password: password.value,
-    useSsl: useSsl.checked,
     darkMode: darkMode.checked,
     themeMode: darkMode.checked ? "dark" : "light",
     popupSize: popupSizeButtons.find((button) => button.classList.contains("active"))?.dataset.popupSize || "small",
@@ -698,7 +698,9 @@ function collect() {
     accessSwitchEnabled: accessSwitchEnabled.checked,
     accessMode: accessMode.value,
     internalHost: accessHosts.internalHost,
+    internalPort: internalPort.value.trim(),
     externalHost: accessHosts.externalHost,
+    externalPort: externalPort.value.trim(),
     services: [...rows.querySelectorAll(".service-row")]
       .map(collectServiceRow)
       .filter((item) => item.name && item.url),
@@ -808,7 +810,6 @@ function applyConfigToForm(config) {
   nasPort.value = config.nasPort || "5666";
   username.value = config.username;
   password.value = config.password;
-  useSsl.checked = config.useSsl;
   setThemeMode(config.themeMode || (config.darkMode ? "dark" : "light"));
   setPopupSize(config.popupSize || "small");
   logoAnimation.checked = config.logoAnimation !== false;
@@ -817,6 +818,8 @@ function applyConfigToForm(config) {
   setAccessMode(config.accessMode || "internal");
   internalHost.value = config.internalHost || "";
   externalHost.value = config.externalHost || "";
+  internalPort.value = config.internalPort || config.nasPort || "5666";
+  externalPort.value = config.externalPort || config.nasPort || "5666";
   updateAccessSettingsVisibility();
   redistributeAccessInputs(config.nasHost || "");
   activateTab("account");
@@ -988,7 +991,6 @@ resetBtn.addEventListener("click", async () => {
   nasPort.value = defaultConfig.nasPort;
   username.value = "";
   password.value = "";
-  useSsl.checked = false;
   setThemeMode("light");
   setPopupSize(defaultConfig.popupSize);
   logoAnimation.checked = defaultConfig.logoAnimation;
@@ -997,6 +999,8 @@ resetBtn.addEventListener("click", async () => {
   setAccessMode(defaultConfig.accessMode);
   internalHost.value = "";
   externalHost.value = "";
+  internalPort.value = "";
+  externalPort.value = "";
   updateAccessSettingsVisibility();
   updateAddressHints();
   saveStatus.textContent = "已重置";

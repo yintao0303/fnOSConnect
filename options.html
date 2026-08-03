@@ -45,10 +45,6 @@
                 <input id="password" type="password" autocomplete="current-password" />
               </label>
             </div>
-            <label class="check">
-              <input id="useSsl" type="checkbox" />
-              优先使用 WSS/HTTPS 连接
-            </label>
           </section>
         </section>
 
@@ -163,7 +159,10 @@
                   <strong>内网地址</strong>
                   <small>在家中局域网访问 NAS 服务</small>
                 </span>
-                <input id="internalHost" placeholder="内网IP地址" />
+                <div class="address-inputs">
+                  <input id="internalHost" placeholder="内网IP地址" />
+                  <input id="internalPort" inputmode="numeric" placeholder="端口" class="port-input" />
+                </div>
                 <small id="internalHostHint" class="address-detect-hint"></small>
               </label>
               <label class="address-card">
@@ -171,7 +170,10 @@
                   <strong>外网地址</strong>
                   <small>在外部网络访问 NAS 服务</small>
                 </span>
-                <input id="externalHost" placeholder="公网IP、ipv6、域名" />
+                <div class="address-inputs">
+                  <input id="externalHost" placeholder="公网IP、ipv6、域名" />
+                  <input id="externalPort" inputmode="numeric" placeholder="端口" class="port-input" />
+                </div>
                 <small id="externalHostHint" class="address-detect-hint"></small>
               </label>
             </div>

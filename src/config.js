@@ -43,7 +43,6 @@ export const defaultConfig = {
   endpoint: "",
   username: "",
   password: "",
-  useSsl: false,
   isLoggedIn: false,
   onboardingComplete: false,
   darkMode: false,
@@ -54,7 +53,9 @@ export const defaultConfig = {
   accessSwitchEnabled: false,
   accessMode: "internal",
   internalHost: "",
+  internalPort: "",
   externalHost: "",
+  externalPort: "",
   services: defaultServices,
   dockerServices: [],
   ignoredServiceOrigins: []
@@ -76,9 +77,11 @@ export async function loadConfig() {
     darkMode: themeMode === "dark",
     popupSize: migrated.popupSize === "large" ? "large" : "small",
     accessSwitchEnabled,
-    nasHost: normalizeAccessHost(migrated.nasHost, migrated.useSsl),
-    internalHost: normalizeAccessHost(migrated.internalHost, migrated.useSsl),
-    externalHost: normalizeAccessHost(migrated.externalHost, migrated.useSsl),
+    nasHost: normalizeAccessHost(migrated.nasHost),
+    internalHost: normalizeAccessHost(migrated.internalHost),
+    externalHost: normalizeAccessHost(migrated.externalHost),
+    internalPort: String(migrated.internalPort || "").trim(),
+    externalPort: String(migrated.externalPort || "").trim(),
     services: Array.isArray(migrated.services) ? migrated.services : defaultServices,
     dockerServices: Array.isArray(migrated.dockerServices) ? migrated.dockerServices : [],
     ignoredServiceOrigins: Array.isArray(migrated.ignoredServiceOrigins) ? migrated.ignoredServiceOrigins : []
@@ -88,9 +91,9 @@ export async function loadConfig() {
 export async function saveConfig(config) {
   const normalizedConfig = {
     ...config,
-    nasHost: normalizeAccessHost(config.nasHost, config.useSsl),
-    internalHost: normalizeAccessHost(config.internalHost, config.useSsl),
-    externalHost: normalizeAccessHost(config.externalHost, config.useSsl)
+    nasHost: normalizeAccessHost(config.nasHost),
+    internalHost: normalizeAccessHost(config.internalHost),
+    externalHost: normalizeAccessHost(config.externalHost)
   };
   await chrome.storage.local.set({
     ...normalizedConfig,
@@ -106,45 +109,43 @@ export function migrateConfig(config) {
   return {
     ...config,
     nasHost: parsed.host,
-    nasPort: parsed.port || "5666",
-    useSsl: parsed.useSsl ?? config.useSsl
+    nasPort: parsed.port || "5666"
   };
 }
 
 export function parseEndpoint(endpoint) {
   const cleaned = endpoint.trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
   const httpValue = cleaned.replace(/^ws:\/\//, "http://").replace(/^wss:\/\//, "https://");
-  const withProtocol = ensureHttpUrl(httpValue, false);
+  const withProtocol = ensureHttpUrl(httpValue);
 
   try {
     const url = new URL(withProtocol);
     return {
       host: stripIpv6Brackets(url.hostname),
-      port: url.port || "5666",
-      useSsl: url.protocol === "https:"
+      port: url.port || "5666"
     };
   } catch {
-    return { host: normalizeAccessHost(cleaned), port: "5666", useSsl: false };
+    return { host: normalizeAccessHost(cleaned), port: "5666" };
   }
 }
 
 export function buildEndpoint(config) {
-  const host = formatUrlHost(config.nasHost, config.useSsl);
+  const host = formatUrlHost(config.nasHost);
   const port = String(config.nasPort || "5666").trim();
   return host ? `${host}:${port}` : "";
 }
 
 export function buildHttpBase(config) {
-  const host = formatUrlHost(config.nasHost, config.useSsl);
+  const host = formatUrlHost(config.nasHost);
   const port = String(config.nasPort || "5666").trim();
   if (!host) return "";
-  return `${config.useSsl ? "https" : "http"}://${host}${port ? `:${port}` : ""}`;
+  return `http://${host}${port ? `:${port}` : ""}`;
 }
 
-export function normalizeHttpBase(value, useSsl, defaultPort = "") {
+export function normalizeHttpBase(value, defaultPort = "") {
   const raw = (value || "").trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
   if (!raw) return "";
-  const withProtocol = ensureHttpUrl(raw, useSsl);
+  const withProtocol = ensureHttpUrl(raw);
   try {
     const url = new URL(withProtocol);
     if (defaultPort && !url.port) url.port = String(defaultPort);
@@ -174,9 +175,9 @@ function urlAuthority(value = "") {
   return `[${raw}]`;
 }
 
-function ensureHttpUrl(value = "", useSsl = false) {
+function ensureHttpUrl(value = "") {
   const protocolMatch = value.match(/^(https?):\/\/(.*)$/i);
-  if (!protocolMatch) return `${useSsl ? "https" : "http"}://${urlAuthority(value)}`;
+  if (!protocolMatch) return `http://${urlAuthority(value)}`;
   const [, protocol, rest] = protocolMatch;
   const slashIndex = rest.indexOf("/");
   const authority = slashIndex === -1 ? rest : rest.slice(0, slashIndex);
@@ -184,11 +185,11 @@ function ensureHttpUrl(value = "", useSsl = false) {
   return `${protocol.toLowerCase()}://${urlAuthority(authority)}${path}`;
 }
 
-export function normalizeAccessHost(value, useSsl = false) {
+export function normalizeAccessHost(value) {
   const raw = (value || "").trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
   if (!raw) return "";
   if (!/^https?:\/\//.test(raw) && isIpv6Address(raw)) return stripIpv6Brackets(raw).toLowerCase();
-  const withProtocol = ensureHttpUrl(raw, useSsl);
+  const withProtocol = ensureHttpUrl(raw);
   try {
     return stripIpv6Brackets(new URL(withProtocol).hostname).toLowerCase();
   } catch {
@@ -196,17 +197,18 @@ export function normalizeAccessHost(value, useSsl = false) {
   }
 }
 
-export function formatUrlHost(value, useSsl = false) {
-  const host = normalizeAccessHost(value, useSsl);
+export function formatUrlHost(value) {
+  const host = normalizeAccessHost(value);
   return isIpv6Address(host) ? `[${host}]` : host;
 }
 
 export function buildInternalHttpBase(config) {
-  return normalizeHttpBase(config.internalHost || buildHttpBase(config), config.useSsl, config.nasPort || "5666");
+  const port = String(config.internalPort || config.nasPort || "5666").trim();
+  return normalizeHttpBase(config.internalHost || buildHttpBase(config), port);
 }
 
 export function buildExternalHttpBase(config) {
-  return normalizeHttpBase(config.externalHost, config.useSsl);
+  return normalizeHttpBase(config.externalHost, String(config.externalPort || "").trim());
 }
 
 export function buildAccessHttpBase(config, mode = config.accessMode) {
@@ -228,7 +230,7 @@ export function isNasService(service, config) {
     const url = new URL(service?.url || "");
     const host = url.hostname.toLowerCase();
     const knownHosts = [
-      normalizeAccessHost(config.nasHost, config.useSsl),
+      normalizeAccessHost(config.nasHost),
       ...(config.accessSwitchEnabled ? [
         hostFromBase(buildInternalHttpBase(config)),
         hostFromBase(buildExternalHttpBase(config))
@@ -258,8 +260,7 @@ export function resolveServiceUrl(service, config) {
 }
 
 export function systemShortcuts(config) {
-  const internalBase = buildHttpBase(config);
-  const base = resolveServiceUrl({ url: internalBase, kind: "system" }, config);
+  const base = buildAccessHttpBase(config);
   if (!base) return [];
   const mediaUrl = new URL("/v", base).toString();
   const photosUrl = new URL("/p", base).toString();

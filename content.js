@@ -5,8 +5,9 @@
     nasHost: "",
     nasPort: "5666",
     internalHost: "",
+    internalPort: "",
     externalHost: "",
-    useSsl: false,
+    externalPort: "",
     accessSwitchEnabled: false,
     darkMode: false,
     themeMode: "light",
@@ -19,7 +20,7 @@
   if (existingRoot?.dataset.version === WIDGET_VERSION) return;
   existingRoot?.remove();
 
-  function normalizeHost(value, useSsl = false) {
+  function normalizeHost(value) {
     const raw = (value || "").trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
     if (!raw) return "";
     const stripBrackets = (host) => host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
@@ -29,7 +30,7 @@
         if (new URL(`http://[${bare}]`).hostname) return bare.toLowerCase();
       } catch {}
     }
-    const withProtocol = /^https?:\/\//.test(raw) ? raw : `${useSsl ? "https" : "http"}://${raw}`;
+    const withProtocol = /^https?:\/\//.test(raw) ? raw : `http://${raw}`;
     try {
       return stripBrackets(new URL(withProtocol).hostname).toLowerCase();
     } catch {
@@ -156,7 +157,7 @@
     const knownHosts = [
       config.nasHost,
       ...(config.accessSwitchEnabled ? [config.internalHost, config.externalHost] : [])
-    ].map((item) => normalizeHost(item, config.useSsl)).filter(Boolean);
+    ].map((item) => normalizeHost(item)).filter(Boolean);
     return knownHosts.includes(currentHost);
   }
 

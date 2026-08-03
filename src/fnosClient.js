@@ -44,7 +44,7 @@ function generateDid() {
   return `${btoa(String(Date.now())).replaceAll("=", "").toLowerCase()}-${part()}-${part()}`;
 }
 
-function normalizeEndpoint(endpoint, useSsl) {
+function normalizeEndpoint(endpoint) {
   const trimmed = endpoint.trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
   if (trimmed.startsWith("ws://") || trimmed.startsWith("wss://")) {
     return [`${trimmed}/websocket?type=main`];
@@ -55,9 +55,7 @@ function normalizeEndpoint(endpoint, useSsl) {
   if (trimmed.startsWith("https://")) {
     return [`wss://${trimmed.slice(8)}/websocket?type=main`];
   }
-  const primary = `${useSsl ? "wss" : "ws"}://${trimmed}/websocket?type=main`;
-  const fallback = `${useSsl ? "ws" : "wss"}://${trimmed}/websocket?type=main`;
-  return [primary, fallback];
+  return [`ws://${trimmed}/websocket?type=main`];
 }
 
 function timeout(ms, label) {
@@ -74,11 +72,10 @@ function normalizePublicKey(publicKey) {
 }
 
 export class FnosClient {
-  constructor({ endpoint, username, password, useSsl }) {
+  constructor({ endpoint, username, password }) {
     this.endpoint = endpoint || buildEndpoint(arguments[0]);
     this.username = username;
     this.password = password;
-    this.useSsl = useSsl;
     this.ws = null;
     this.publicKey = null;
     this.sessionId = null;
@@ -90,7 +87,7 @@ export class FnosClient {
   }
 
   async connect() {
-    const urls = normalizeEndpoint(this.endpoint, this.useSsl);
+    const urls = normalizeEndpoint(this.endpoint);
     let lastError = null;
     for (const url of urls) {
       try {

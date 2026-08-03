@@ -2710,6 +2710,15 @@ body.options .ios-switch input:checked + .ios-switch-track .ios-switch-thumb {
   background: var(--surface-card);
 }
 
+.address-inputs {
+  display: flex;
+  gap: 8px;
+}
+
+.address-inputs .port-input {
+  flex: 0 0 96px;
+}
+
 .address-detect-hint {
   min-height: 15px;
   color: var(--outline);

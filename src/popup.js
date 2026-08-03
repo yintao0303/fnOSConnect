@@ -36,7 +36,6 @@ const els = {
   loginPort: document.querySelector("#loginPort"),
   loginUsername: document.querySelector("#loginUsername"),
   loginPassword: document.querySelector("#loginPassword"),
-  loginUseSsl: document.querySelector("#loginUseSsl"),
   setupBanner: document.querySelector("#setupBanner"),
   setupServiceRows: document.querySelector("#setupServiceRows"),
   setupAddServiceBtn: document.querySelector("#setupAddServiceBtn"),
@@ -401,8 +400,8 @@ function isQbitService(service = {}) {
   return raw.includes("qbittorrent") || raw.includes("qbit") || raw.includes("qb");
 }
 
-function hostFromAddress(value, useSsl = false) {
-  return normalizeAccessHost(value, useSsl);
+function hostFromAddress(value) {
+  return normalizeAccessHost(value);
 }
 
 function parseIpv4(value = "") {
@@ -426,8 +425,8 @@ function isPrivateIpv4(parts) {
     || a === 0;
 }
 
-function classifyAccessAddress(value = "", useSsl = false) {
-  const host = normalizeAccessHost(value, useSsl);
+function classifyAccessAddress(value = "") {
+  const host = normalizeAccessHost(value);
   if (!host) return { type: "", host };
   const ipv4 = parseIpv4(host);
   if (ipv4) return { type: isPrivateIpv4(ipv4) ? "internal" : "external", host };
@@ -449,7 +448,7 @@ function isNasUrl(url, config) {
     const knownHosts = [
       config?.nasHost,
       ...(config?.accessSwitchEnabled ? [config?.internalHost, config?.externalHost] : [])
-    ].map((item) => hostFromAddress(item, config?.useSsl)).filter(Boolean);
+    ].map((item) => hostFromAddress(item)).filter(Boolean);
     return knownHosts.includes(host);
   } catch {
     return false;
@@ -1126,11 +1125,10 @@ function fillLogin(config) {
   els.loginPort.value = config.nasPort || "5666";
   els.loginUsername.value = config.username || "";
   els.loginPassword.value = config.password || "";
-  els.loginUseSsl.checked = config.useSsl || false;
 }
 
 function collectLogin() {
-  const detectedLoginHost = classifyAccessAddress(els.loginHost.value, els.loginUseSsl.checked);
+  const detectedLoginHost = classifyAccessAddress(els.loginHost.value);
   const internalHost = detectedLoginHost.type === "internal"
     ? detectedLoginHost.host
     : activeConfig?.internalHost || "";
@@ -1144,7 +1142,6 @@ function collectLogin() {
     nasPort: els.loginPort.value.trim() || "5666",
     username: els.loginUsername.value.trim(),
     password: els.loginPassword.value,
-    useSsl: els.loginUseSsl.checked,
     internalHost,
     externalHost
   };
