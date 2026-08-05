@@ -1,4 +1,4 @@
-import { buildHttpBase, buildInternalHttpBase, buildExternalHttpBase, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeHttpBase, saveConfig } from "./config.js";
+import { buildEndpoint, buildHttpBase, buildInternalHttpBase, buildExternalHttpBase, clearFnosAuthSession, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeHttpBase, normalizeThemeMode, resolveThemeMode, saveConfig, saveFnosAuthSession } from "./config.js";
 import { FnosClient } from "./fnosClient.js";
 import { iconByKey, iconPickerMarkup, iconVisualMarkup, serviceIconKey, setupIconPicker } from "./icons.js";
 import { QbitClient } from "./qbitClient.js";
@@ -12,6 +12,7 @@ const username = document.querySelector("#username");
 const password = document.querySelector("#password");
 const darkMode = document.querySelector("#darkMode");
 const logoAnimation = document.querySelector("#logoAnimation");
+const contextMenuEnabled = document.querySelector("#contextMenuEnabled");
 const refreshInterval = document.querySelector("#refreshInterval");
 const accessSwitchEnabled = document.querySelector("#accessSwitchEnabled");
 const accessMode = document.querySelector("#accessMode");
@@ -25,6 +26,7 @@ const externalHostHint = document.querySelector("#externalHostHint");
 const accessAddresses = document.querySelector("#accessAddresses");
 const rows = document.querySelector("#serviceRows");
 const addServiceBtn = document.querySelector("#addServiceBtn");
+const sortServicesBtn = document.querySelector("#sortServicesBtn");
 const loadDockerBtn = document.querySelector("#loadDockerBtn");
 const testBtn = document.querySelector("#testBtn");
 const logoutBtn = document.querySelector("#logoutBtn");
@@ -39,25 +41,95 @@ const themeModeButtons = [...document.querySelectorAll(".switch-tab[data-theme-m
 const popupSizeButtons = [...document.querySelectorAll(".switch-tab[data-popup-size]")];
 const accessModeButtons = [...document.querySelectorAll(".switch-tab[data-access-mode]")];
 const tabActionButtons = [...document.querySelectorAll("[data-tab-action]")];
+const settingsActions = form.querySelector(".actions");
+const aboutVersion = document.querySelector("#aboutVersion");
 const dockerModal = document.querySelector("#dockerModal");
 const dockerServiceList = document.querySelector("#dockerServiceList");
 const dockerModalClose = document.querySelector("#dockerModalClose");
 const dockerCancelBtn = document.querySelector("#dockerCancelBtn");
 const dockerConfirmBtn = document.querySelector("#dockerConfirmBtn");
-
+const serviceModal = document.querySelector("#serviceModal");
+const serviceModalForm = document.querySelector("#serviceModalForm");
+const serviceModalRows = document.querySelector("#serviceModalRows");
+const serviceModalClose = document.querySelector("#serviceModalClose");
+const serviceModalCancel = document.querySelector("#serviceModalCancel");
+const sortServicesModal = document.querySelector("#sortServicesModal");
+const sortServicesGrid = document.querySelector("#sortServicesGrid");
+const sortServicesModalClose = document.querySelector("#sortServicesModalClose");
+const sortServicesCancelBtn = document.querySelector("#sortServicesCancelBtn");
+const sortServicesSaveBtn = document.querySelector("#sortServicesSaveBtn");
+const paymentPreviewModal = document.querySelector("#paymentPreviewModal");
+const paymentPreviewClose = document.querySelector("#paymentPreviewClose");
+const paymentPreviewLinks = [...document.querySelectorAll("[data-payment-preview]")];
+const chickenRain = document.querySelector("#chickenRain");
+const chickenMascot = document.querySelector("#chickenMascot");
+const chickenMascotMouth = document.querySelector("#chickenMascotMouth");
+const chickenReactions = [
+  "好吃！",
+  "真好吃！",
+  "太好吃了！",
+  "再来一个！",
+  "快吃饱了！",
+  "嗝～",
+  "好饿！",
+  "香迷糊了！",
+  "鸡腿自由！",
+  "这个有点香！",
+  "能量 +1！",
+  "顺手吃掉一个 Bug！"
+];
+const chickenReactionAnimations = [
+  "chicken-reaction-pop",
+  "chicken-reaction-bounce",
+  "chicken-reaction-swing",
+  "chicken-reaction-zoom",
+  "chicken-reaction-rocket",
+  "chicken-reaction-spin",
+  "chicken-reaction-squash",
+  "chicken-reaction-zigzag",
+  "chicken-reaction-flip",
+  "chicken-reaction-explode",
+  "chicken-reaction-tumble",
+  "chicken-reaction-slingshot",
+  "chicken-reaction-heartbeat",
+  "chicken-reaction-orbit",
+  "chicken-reaction-jelly"
+];
 let configCache = null;
 let dockerCandidates = [];
 let dragPreview = null;
+let sortServicesSnapshot = [];
+let settingsMessageTimer = null;
+let chickenRainTimer = null;
+let chickenMascotTimer = null;
+
+function showMessage(message, type = "info", duration = 2200) {
+  clearTimeout(settingsMessageTimer);
+  saveStatus.textContent = message;
+  saveStatus.dataset.type = type;
+  saveStatus.hidden = false;
+  saveStatus.classList.remove("show");
+  requestAnimationFrame(() => saveStatus.classList.add("show"));
+  if (duration > 0) {
+    settingsMessageTimer = setTimeout(() => {
+      saveStatus.classList.remove("show");
+      settingsMessageTimer = setTimeout(() => {
+        saveStatus.hidden = true;
+      }, 180);
+    }, duration);
+  }
+}
 
 function applyTheme(enabled) {
   document.body.classList.toggle("dark", Boolean(enabled));
 }
 
 function setThemeMode(mode) {
-  const enabled = mode === "dark";
+  const nextMode = normalizeThemeMode(mode);
+  const enabled = resolveThemeMode(nextMode) === "dark";
   darkMode.checked = enabled;
   themeModeButtons.forEach((button) => {
-    button.classList.toggle("active", button.dataset.themeMode === mode);
+    button.classList.toggle("active", button.dataset.themeMode === nextMode);
   });
   applyTheme(enabled);
 }
@@ -87,6 +159,7 @@ function activateTab(tab) {
   tabActionButtons.forEach((button) => {
     button.hidden = button.dataset.tabAction !== tab;
   });
+  settingsActions.hidden = tab === "about";
 }
 
 function updateAccessSettingsVisibility() {
@@ -238,6 +311,145 @@ function serviceKey(url = "") {
   }
 }
 
+function sortServiceIconMarkup(service = {}) {
+  if (service.iconData) return `<img src="${escapeAttr(service.iconData)}" alt="" />`;
+  const icon = iconByKey(service.iconKey || serviceIconKey(service.name));
+  return iconVisualMarkup(icon, (service.name || "S").slice(0, 1).toUpperCase());
+}
+
+function renderSortServices() {
+  sortServicesGrid.innerHTML = "";
+  if (!sortServicesSnapshot.length) {
+    sortServicesGrid.innerHTML = '<p class="sort-services-empty">还没有可以排序的个人导航</p>';
+    sortServicesSaveBtn.disabled = true;
+    return;
+  }
+  sortServicesSaveBtn.disabled = false;
+  sortServicesSnapshot.forEach((service, index) => {
+    const item = document.createElement("div");
+    item.className = "sort-service-item";
+    item.draggable = true;
+    item.dataset.sortIndex = String(index);
+    item.style.setProperty("--wiggle-delay", `${-(index % 7) * 45}ms`);
+    item.innerHTML = `
+      <span class="sort-service-icon">${sortServiceIconMarkup(service)}</span>
+      <strong>${escapeAttr(service.name || "服务")}</strong>
+    `;
+    item.addEventListener("dragstart", (event) => {
+      item.classList.add("dragging");
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", item.dataset.sortIndex);
+    });
+    item.addEventListener("dragend", () => item.classList.remove("dragging"));
+    sortServicesGrid.append(item);
+  });
+}
+
+function openSortServicesModal() {
+  sortServicesSnapshot = collect().services;
+  renderSortServices();
+  sortServicesModal.hidden = false;
+}
+
+function closeSortServicesModal() {
+  sortServicesModal.hidden = true;
+}
+
+function createChickenDrop(delay = 0) {
+  const chicken = document.createElement("span");
+  chicken.className = "chicken-drop";
+  chicken.style.setProperty("--rain-left", `${Math.random() * 100}%`);
+  chicken.style.setProperty("--rain-size", `${52 + Math.random() * 40}px`);
+  chicken.style.setProperty("--rain-duration", `${10 + Math.random() * 6}s`);
+  chicken.style.setProperty("--rain-delay", `${delay}s`);
+  chicken.style.setProperty("--rain-drift", `${-60 + Math.random() * 120}px`);
+  chicken.style.setProperty("--rain-spin", `${180 + Math.random() * 540}deg`);
+  chicken.addEventListener("animationend", () => chicken.remove());
+  chicken.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (chicken.dataset.eaten === "true") return;
+    chicken.dataset.eaten = "true";
+    const chickenRect = chicken.getBoundingClientRect();
+    const mouthRect = chickenMascotMouth.getBoundingClientRect();
+    chicken.classList.add("is-eaten", "is-flying-to-mouth");
+    chicken.style.left = `${chickenRect.left}px`;
+    chicken.style.top = `${chickenRect.top}px`;
+    chicken.style.width = `${chickenRect.width}px`;
+    chicken.style.height = `${chickenRect.height}px`;
+    chicken.style.transform = "rotate(0deg) scale(1)";
+    chicken.style.opacity = "1";
+    paymentPreviewModal.append(chicken);
+    requestAnimationFrame(() => {
+      chicken.style.left = `${mouthRect.left + mouthRect.width / 2 - chickenRect.width / 2}px`;
+      chicken.style.top = `${mouthRect.top + mouthRect.height / 2 - chickenRect.height / 2}px`;
+      chicken.style.transform = "rotate(720deg) scale(0.16)";
+      chicken.style.opacity = "0.2";
+    });
+    const reaction = document.createElement("span");
+    reaction.className = "chicken-reaction";
+    reaction.textContent = chickenReactions[Math.floor(Math.random() * chickenReactions.length)];
+    reaction.style.color = `hsl(${Math.floor(Math.random() * 360)} 95% 68%)`;
+    reaction.style.setProperty("--reaction-animation", chickenReactionAnimations[Math.floor(Math.random() * chickenReactionAnimations.length)]);
+    reaction.style.left = `${Math.min(window.innerWidth - 200, Math.max(12, event.clientX - 32 + Math.random() * 64))}px`;
+    reaction.style.top = `${Math.min(window.innerHeight - 64, Math.max(12, event.clientY - 40 + Math.random() * 26))}px`;
+    paymentPreviewModal.append(reaction);
+    setTimeout(() => {
+      if (paymentPreviewModal.hidden) return;
+      chickenMascot.classList.remove("is-satisfied");
+      void chickenMascot.offsetWidth;
+      chickenMascot.classList.add("is-satisfied");
+      clearTimeout(chickenMascotTimer);
+      chickenMascotTimer = setTimeout(() => chickenMascot.classList.remove("is-satisfied"), 1500);
+    }, 620);
+    setTimeout(() => chicken.remove(), 760);
+    setTimeout(() => reaction.remove(), 2000);
+  });
+  return chicken;
+}
+
+function openPaymentPreview() {
+  document.body.classList.add("payment-preview-open");
+  const fragment = document.createDocumentFragment();
+  for (let index = 0; index < 16; index += 1) {
+    fragment.append(createChickenDrop(-Math.random() * 10));
+  }
+  chickenRain.append(fragment);
+  clearInterval(chickenRainTimer);
+  chickenRainTimer = setInterval(() => {
+    if (!paymentPreviewModal.hidden && chickenRain.childElementCount < 40) {
+      chickenRain.append(createChickenDrop());
+    }
+  }, 420);
+  paymentPreviewModal.hidden = false;
+}
+
+function closePaymentPreview() {
+  clearInterval(chickenRainTimer);
+  clearTimeout(chickenMascotTimer);
+  chickenRainTimer = null;
+  chickenMascotTimer = null;
+  document.body.classList.remove("payment-preview-open");
+  paymentPreviewModal.hidden = true;
+  chickenMascot.classList.remove("is-satisfied");
+  chickenRain.replaceChildren();
+  paymentPreviewModal.querySelectorAll(".is-flying-to-mouth").forEach((chicken) => chicken.remove());
+  paymentPreviewModal.querySelectorAll(".chicken-reaction").forEach((reaction) => reaction.remove());
+}
+
+function sortedServicesFromGrid() {
+  return [...sortServicesGrid.querySelectorAll(".sort-service-item")]
+    .map((item) => sortServicesSnapshot[Number(item.dataset.sortIndex)])
+    .filter(Boolean);
+}
+
+function renderServiceRows(services) {
+  rows.innerHTML = "";
+  services.forEach((service) => serviceRow(service));
+  renderEmptyServices();
+  configCache = { ...configCache, services };
+}
+
 function isQbitService(service = {}) {
   const raw = `${service.name || ""} ${service.url || ""} ${service.iconKey || ""}`.toLowerCase();
   return raw.includes("qbittorrent") || raw.includes("qbit") || raw.includes("qb");
@@ -346,8 +558,8 @@ function renderEmptyServices() {
   `;
 }
 
-function serviceRow(service = { name: "", url: "", color: "#2563eb" }) {
-  rows.querySelector(".nav-empty-state")?.remove();
+function serviceRow(service = { name: "", url: "", color: "#2563eb" }, targetRows = rows) {
+  targetRows.querySelector(".nav-empty-state")?.remove();
   const row = document.createElement("div");
   row.className = "service-row";
   row.dataset.source = service.source || (isNasUrl(service.url, configCache) ? "nas" : "");
@@ -419,7 +631,7 @@ function serviceRow(service = { name: "", url: "", color: "#2563eb" }) {
   setupDragSort(row);
   row.querySelector(".remove").addEventListener("click", () => {
     row.remove();
-    renderEmptyServices();
+    if (targetRows === rows) renderEmptyServices();
   });
   row.querySelector(".icon-preview").addEventListener("click", () => toggleIconPopover(row));
   row.querySelector(".change-icon").addEventListener("click", () => toggleIconPopover(row));
@@ -441,7 +653,8 @@ function serviceRow(service = { name: "", url: "", color: "#2563eb" }) {
     updateRowIconPreview(row);
     renderIconPopover(row);
   });
-  rows.append(row);
+  targetRows.append(row);
+  return row;
 }
 
 async function testQbitRow(row) {
@@ -519,6 +732,29 @@ function faviconUrl(url) {
   } catch {
     return "";
   }
+}
+
+function normalizeServiceInputUrl(value = "") {
+  const raw = value.trim();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `http://${raw}`);
+    if (!/^https?:$/.test(parsed.protocol)) return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function openServiceModal() {
+  serviceModalRows.innerHTML = "";
+  serviceRow({}, serviceModalRows);
+  serviceModal.hidden = false;
+  serviceModalRows.querySelector(".service-name")?.focus();
+}
+
+function closeServiceModal() {
+  serviceModal.hidden = true;
 }
 
 function ensureImageLoads(src) {
@@ -608,10 +844,11 @@ function backupConfig(config) {
       nasHost: normalizeAccessHost(config.nasHost),
       nasPort: String(config.nasPort || "5666").trim(),
       displayName: String(config.displayName || "").trim(),
-      themeMode: config.themeMode === "dark" ? "dark" : "light",
-      darkMode: config.themeMode === "dark",
+      themeMode: normalizeThemeMode(config.themeMode, config.darkMode),
+      darkMode: resolveThemeMode(config.themeMode, config.darkMode) === "dark",
       popupSize: config.popupSize === "large" ? "large" : "small",
       logoAnimation: config.logoAnimation !== false,
+      contextMenuEnabled: config.contextMenuEnabled !== false,
       refreshInterval: Number(config.refreshInterval) || 5,
       accessSwitchEnabled: Boolean(config.accessSwitchEnabled),
       accessMode: config.accessMode === "external" ? "external" : "internal",
@@ -635,7 +872,7 @@ function sameConnection(a = {}, b = {}) {
 function configFromBackup(payload, currentConfig = {}) {
   const source = payload?.config && typeof payload.config === "object" ? payload.config : payload;
   if (!source || typeof source !== "object") throw new Error("配置文件格式不正确");
-  const themeMode = source.themeMode === "dark" || source.darkMode === true ? "dark" : "light";
+  const themeMode = normalizeThemeMode(source.themeMode, source.darkMode);
   const importedConnection = {
     nasHost: normalizeAccessHost(source.nasHost),
     nasPort: String(source.nasPort || "5666").trim()
@@ -646,6 +883,8 @@ function configFromBackup(payload, currentConfig = {}) {
     ...source,
     username: keepLogin ? currentConfig.username || "" : "",
     password: keepLogin ? currentConfig.password || "" : "",
+    deviceId: currentConfig.deviceId || "",
+    fnosAuthSession: keepLogin ? currentConfig.fnosAuthSession || null : null,
     isLoggedIn: keepLogin ? Boolean(currentConfig.isLoggedIn) : false,
     onboardingComplete: keepLogin ? Boolean(currentConfig.onboardingComplete) : false,
     endpoint: "",
@@ -653,9 +892,10 @@ function configFromBackup(payload, currentConfig = {}) {
     nasPort: importedConnection.nasPort,
     displayName: String(source.displayName || "").trim(),
     themeMode,
-    darkMode: themeMode === "dark",
+    darkMode: resolveThemeMode(themeMode) === "dark",
     popupSize: source.popupSize === "large" ? "large" : "small",
     logoAnimation: source.logoAnimation !== false,
+    contextMenuEnabled: source.contextMenuEnabled !== false,
     refreshInterval: Number(source.refreshInterval) || 5,
     accessSwitchEnabled: Boolean(source.accessSwitchEnabled),
     accessMode: source.accessMode === "external" ? "external" : "internal",
@@ -683,6 +923,7 @@ function downloadJson(filename, payload) {
 
 function collect() {
   const accessHosts = distributedAccessHosts();
+  const themeMode = themeModeButtons.find((button) => button.classList.contains("active"))?.dataset.themeMode || "light";
   return {
     ...configCache,
     displayName: displayName.value.trim(),
@@ -690,10 +931,11 @@ function collect() {
     nasPort: nasPort.value.trim() || "5666",
     username: username.value.trim(),
     password: password.value,
-    darkMode: darkMode.checked,
-    themeMode: darkMode.checked ? "dark" : "light",
+    darkMode: resolveThemeMode(themeMode) === "dark",
+    themeMode,
     popupSize: popupSizeButtons.find((button) => button.classList.contains("active"))?.dataset.popupSize || "small",
     logoAnimation: logoAnimation.checked,
+    contextMenuEnabled: contextMenuEnabled.checked,
     refreshInterval: Number(refreshInterval.value) || 5,
     accessSwitchEnabled: accessSwitchEnabled.checked,
     accessMode: accessMode.value,
@@ -706,6 +948,28 @@ function collect() {
       .filter((item) => item.name && item.url),
     dockerServices: []
   };
+}
+
+function sameAuthenticationInput(a = {}, b = {}) {
+  return buildEndpoint(a) === buildEndpoint(b)
+    && a.username === b.username
+    && a.password === b.password
+    && a.deviceId === b.deviceId;
+}
+
+function authenticationConfig(config) {
+  return sameAuthenticationInput(config, configCache) ? config : clearFnosAuthSession(config);
+}
+
+async function authenticateFnosClient(client, config) {
+  await client.connect();
+  await client.authenticate(config.fnosAuthSession);
+  const session = client.getAuthSession();
+  if (session) {
+    config.fnosAuthSession = session;
+    configCache = { ...configCache, fnosAuthSession: session };
+    await saveFnosAuthSession(session);
+  }
 }
 
 function collectServiceRow(row) {
@@ -813,6 +1077,7 @@ function applyConfigToForm(config) {
   setThemeMode(config.themeMode || (config.darkMode ? "dark" : "light"));
   setPopupSize(config.popupSize || "small");
   logoAnimation.checked = config.logoAnimation !== false;
+  contextMenuEnabled.checked = config.contextMenuEnabled !== false;
   refreshInterval.value = String(config.refreshInterval || 5);
   accessSwitchEnabled.checked = Boolean(config.accessSwitchEnabled);
   setAccessMode(config.accessMode || "internal");
@@ -825,36 +1090,130 @@ function applyConfigToForm(config) {
   activateTab("account");
   rows.innerHTML = "";
   const services = config.services?.length ? config.services : defaultServices;
-  services.forEach(serviceRow);
+  services.forEach((service) => serviceRow(service));
   renderEmptyServices();
 }
 
+function mergeExternalServices(services = []) {
+  const currentServices = collect().services;
+  const existingKeys = new Set(currentServices.map((service) => serviceKey(service.url)));
+  const addedServices = sanitizeServices(services)
+    .filter((service) => !existingKeys.has(serviceKey(service.url)));
+  if (!addedServices.length) return;
+  addedServices.forEach((service) => serviceRow(service));
+  configCache = { ...collect(), services: [...currentServices, ...addedServices] };
+  renderEmptyServices();
+  showMessage(`已同步新增的 ${addedServices.length} 个导航`, "success");
+}
+
 async function init() {
+  aboutVersion.textContent = `v${chrome.runtime.getManifest().version}`;
   applyConfigToForm(await loadConfig());
 }
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !configCache) return;
+  if (changes.themeMode || changes.darkMode) {
+    const themeMode = normalizeThemeMode(changes.themeMode?.newValue || configCache.themeMode, changes.darkMode?.newValue);
+    configCache = {
+      ...configCache,
+      themeMode,
+      darkMode: resolveThemeMode(themeMode, changes.darkMode?.newValue) === "dark"
+    };
+    setThemeMode(themeMode);
+  }
+  if (changes.fnosAuthSession) {
+    configCache = { ...configCache, fnosAuthSession: changes.fnosAuthSession.newValue || null };
+  }
+  if (changes.services) mergeExternalServices(changes.services.newValue);
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   redistributeAccessInputs();
+  const previousConfig = configCache;
   configCache = collect();
+  if (!sameAuthenticationInput(configCache, previousConfig)) {
+    configCache = clearFnosAuthSession(configCache);
+  }
   internalHost.value = configCache.internalHost;
   externalHost.value = configCache.externalHost;
   updateAddressHints();
   await saveConfig(configCache);
-  saveStatus.textContent = "已保存";
-  setTimeout(() => {
-    saveStatus.textContent = "";
-  }, 1800);
+  showMessage("设置已保存", "success");
 });
 
-addServiceBtn.addEventListener("click", () => serviceRow());
+addServiceBtn.addEventListener("click", openServiceModal);
+sortServicesBtn.addEventListener("click", openSortServicesModal);
 rows.addEventListener("click", (event) => {
   const action = event.target.closest("[data-empty-action]")?.dataset.emptyAction;
-  if (action === "add") serviceRow();
+  if (action === "add") openServiceModal();
   if (action === "docker") loadDockerBtn.click();
 });
 themeModeButtons.forEach((button) => {
-  button.addEventListener("click", () => setThemeMode(button.dataset.themeMode));
+  button.addEventListener("click", async () => {
+    const themeMode = normalizeThemeMode(button.dataset.themeMode);
+    setThemeMode(themeMode);
+    const darkModeEnabled = resolveThemeMode(themeMode) === "dark";
+    configCache = { ...configCache, themeMode, darkMode: darkModeEnabled };
+    await chrome.storage.local.set({ themeMode, darkMode: darkModeEnabled });
+    showMessage("主题已更新", "success");
+  });
+});
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (themeModeButtons.some((button) => button.classList.contains("active") && button.dataset.themeMode === "system")) {
+    setThemeMode("system");
+  }
+});
+serviceModalForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const modalRow = serviceModalRows.querySelector(".service-row");
+  if (!modalRow) return;
+  const service = collectServiceRow(modalRow);
+  service.url = normalizeServiceInputUrl(service.url);
+  if (!service.name || !service.url) {
+    showMessage("请填写服务名称和有效的访问地址", "error");
+    return;
+  }
+  service.source = isNasUrl(service.url, configCache) ? "nas" : "";
+  serviceRow(service);
+  configCache = collect();
+  closeServiceModal();
+  showMessage("已添加导航，请点击保存", "success");
+});
+serviceModalClose.addEventListener("click", closeServiceModal);
+serviceModalCancel.addEventListener("click", closeServiceModal);
+sortServicesGrid.addEventListener("dragover", (event) => event.preventDefault());
+sortServicesGrid.addEventListener("dragenter", (event) => {
+  const dragging = sortServicesGrid.querySelector(".dragging");
+  const target = event.target.closest(".sort-service-item");
+  if (!dragging || !target || dragging === target) return;
+  const items = [...sortServicesGrid.querySelectorAll(".sort-service-item")];
+  const draggingIndex = items.indexOf(dragging);
+  const targetIndex = items.indexOf(target);
+  sortServicesGrid.insertBefore(dragging, draggingIndex < targetIndex ? target.nextSibling : target);
+});
+sortServicesSaveBtn.addEventListener("click", async () => {
+  const services = sortedServicesFromGrid();
+  await chrome.storage.local.set({ services });
+  renderServiceRows(services);
+  closeSortServicesModal();
+  showMessage("导航排序已保存", "success");
+});
+sortServicesModalClose.addEventListener("click", closeSortServicesModal);
+sortServicesCancelBtn.addEventListener("click", closeSortServicesModal);
+sortServicesModal.addEventListener("click", (event) => {
+  if (event.target === sortServicesModal) closeSortServicesModal();
+});
+paymentPreviewLinks.forEach((link) => {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    openPaymentPreview();
+  });
+});
+paymentPreviewClose.addEventListener("click", closePaymentPreview);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !paymentPreviewModal.hidden) closePaymentPreview();
 });
 popupSizeButtons.forEach((button) => {
   button.addEventListener("click", () => setPopupSize(button.dataset.popupSize));
@@ -886,7 +1245,7 @@ exportConfigBtn.addEventListener("click", () => {
   const current = backupConfig(collect());
   const date = new Date().toISOString().slice(0, 10);
   downloadJson(`fnos-dashboard-config-${date}.json`, current);
-  saveStatus.textContent = "已导出配置";
+  showMessage("配置已导出", "success");
 });
 importConfigBtn.addEventListener("click", () => {
   importConfigFile.value = "";
@@ -908,9 +1267,9 @@ importConfigFile.addEventListener("change", async () => {
     await saveConfig(imported);
     applyConfigToForm(await loadConfig());
     activateTab("system");
-    saveStatus.textContent = keepsLogin ? "已导入配置，登录状态已保留" : "已导入配置，请重新登录";
+    showMessage(keepsLogin ? "配置已导入，登录状态已保留" : "配置已导入，请重新登录", keepsLogin ? "success" : "warning", 2800);
   } catch (error) {
-    saveStatus.textContent = error.message || "导入失败";
+    showMessage(error.message || "导入失败", "error", 3000);
   }
 });
 document.addEventListener("click", (event) => {
@@ -931,22 +1290,21 @@ rows.addEventListener("dragover", (event) => {
 });
 
 loadDockerBtn.addEventListener("click", async () => {
-  saveStatus.textContent = "读取 Docker 中";
-  const nextConfig = collect();
+  showMessage("正在读取 Docker", "info", 0);
+  const nextConfig = authenticationConfig(collect());
   const client = new FnosClient(nextConfig);
   try {
-    await client.connect();
-    await client.login();
+    await authenticateFnosClient(client, nextConfig);
     const result = await client.getDockerContainers();
     const existingKeys = new Set(collect().services.map((service) => serviceKey(service.url)));
-    saveStatus.textContent = "正在获取服务图标";
+    showMessage("正在获取服务图标", "info", 0);
     dockerCandidates = await withDockerServiceIcons(dockerServicesFromContainers(result.rsp || [], nextConfig));
     dockerCandidates.sort((a, b) => Number(existingKeys.has(serviceKey(a.url))) - Number(existingKeys.has(serviceKey(b.url))));
     renderDockerCandidates(dockerCandidates, existingKeys);
     openDockerModal();
-    saveStatus.textContent = `读取到 ${dockerCandidates.length} 个 Docker 入口`;
+    showMessage(`读取到 ${dockerCandidates.length} 个 Docker 入口`, "success");
   } catch (error) {
-    saveStatus.textContent = error.message || "读取失败";
+    showMessage(error.message || "读取失败", "error", 3000);
   } finally {
     client.close();
   }
@@ -962,9 +1320,9 @@ dockerConfirmBtn.addEventListener("click", () => {
     .map((input) => dockerCandidates[Number(input.value)])
     .filter(Boolean)
     .filter((service) => !existingKeys.has(serviceKey(service.url)));
-  selected.forEach(serviceRow);
+  selected.forEach((service) => serviceRow(service));
   configCache = { ...collect(), dockerServices: [] };
-  saveStatus.textContent = `已添加 ${selected.length} 个 Docker 入口`;
+  showMessage(`已添加 ${selected.length} 个 Docker 入口`, "success");
   closeDockerModal();
 });
 
@@ -972,12 +1330,13 @@ logoutBtn.addEventListener("click", async () => {
   configCache = {
     ...collect(),
     password: "",
+    fnosAuthSession: null,
     isLoggedIn: false,
     onboardingComplete: false
   };
   password.value = "";
   await saveConfig(configCache);
-  saveStatus.textContent = "已退出登录";
+  showMessage("已退出登录", "success");
 });
 
 resetBtn.addEventListener("click", async () => {
@@ -994,6 +1353,7 @@ resetBtn.addEventListener("click", async () => {
   setThemeMode("light");
   setPopupSize(defaultConfig.popupSize);
   logoAnimation.checked = defaultConfig.logoAnimation;
+  contextMenuEnabled.checked = defaultConfig.contextMenuEnabled;
   refreshInterval.value = String(defaultConfig.refreshInterval);
   accessSwitchEnabled.checked = false;
   setAccessMode(defaultConfig.accessMode);
@@ -1003,19 +1363,19 @@ resetBtn.addEventListener("click", async () => {
   externalPort.value = "";
   updateAccessSettingsVisibility();
   updateAddressHints();
-  saveStatus.textContent = "已重置";
+  showMessage("插件已重置", "success");
 });
 
 testBtn.addEventListener("click", async () => {
-  saveStatus.textContent = "测试中";
-  const client = new FnosClient(collect());
+  showMessage("正在测试连接", "info", 0);
+  const nextConfig = authenticationConfig(collect());
+  const client = new FnosClient(nextConfig);
   try {
-    await client.connect();
-    await client.login();
+    await authenticateFnosClient(client, nextConfig);
     await client.getDashboard();
-    saveStatus.textContent = "连接正常";
+    showMessage("连接正常", "success");
   } catch (error) {
-    saveStatus.textContent = error.message || "连接失败";
+    showMessage(error.message || "连接失败", "error", 3000);
   } finally {
     client.close();
   }

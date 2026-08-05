@@ -1,5 +1,5 @@
-import { buildHttpBase, isIpv6Address, loadConfig, normalizeAccessHost, resolveServiceUrl, saveConfig, systemShortcuts } from "./config.js";
-import { FnosClient } from "./fnosClient.js";
+import { buildHttpBase, clearFnosAuthSession, isIpv6Address, loadConfig, normalizeAccessHost, resolveServiceUrl, resolveThemeMode, saveConfig, saveFnosAuthSession, systemShortcuts } from "./config.js";
+import { FnosClient, TwoFactorRequiredError } from "./fnosClient.js";
 import { iconByKey, iconPickerMarkup, iconVisualMarkup, serviceIconKey, setupIconPicker } from "./icons.js";
 import { QbitClient } from "./qbitClient.js";
 import "./style.css";
@@ -18,6 +18,7 @@ import expandSizeIcon from "../images/fangda.svg";
 import shrinkSizeIcon from "../images/suoxiao.svg";
 import sunIcon from "../images/sun.svg";
 import moonIcon from "../images/moon.svg";
+import systemThemeIcon from "../images/system.svg";
 
 const shortcutImages = {
   "fnos-home": fnosImage,
@@ -29,7 +30,14 @@ const els = {
   loginView: document.querySelector("#loginView"),
   navSetupView: document.querySelector("#navSetupView"),
   dashboardView: document.querySelector("#dashboardView"),
+  loginHeading: document.querySelector("#loginHeading"),
   loginForm: document.querySelector("#loginForm"),
+  twoFactorForm: document.querySelector("#twoFactorForm"),
+  twoFactorAccount: document.querySelector("#twoFactorAccount"),
+  twoFactorDigits: [...document.querySelectorAll(".two-factor-digit")],
+  twoFactorTrust: document.querySelector("#twoFactorTrust"),
+  twoFactorMessage: document.querySelector("#twoFactorMessage"),
+  twoFactorBack: document.querySelector("#twoFactorBackBtn"),
   loginBanner: document.querySelector("#loginBanner"),
   loginDisplayName: document.querySelector("#loginDisplayName"),
   loginHost: document.querySelector("#loginHost"),
@@ -88,11 +96,17 @@ let refreshInFlight = false;
 let setupAutoLoaded = false;
 let resourceExpanded = false;
 let resourceCollapseTimer = null;
+let sharedFnosClient = null;
+let sharedFnosClientKey = "";
+let sharedFnosLogin = null;
+let pendingTwoFactorConfig = null;
+let twoFactorSubmitting = false;
 const expandedQbitServices = new Set();
 const popupSizeOptions = [
   { value: "small", icon: expandSizeIcon, title: "当前小尺寸，点击切到大尺寸" },
   { value: "large", icon: shrinkSizeIcon, title: "当前大尺寸，点击切回小尺寸" }
 ];
+const themeModeOptions = ["light", "dark", "system"];
 
 const serviceProfiles = [
   { keys: ["qbittorrent", "qbit", "qb"], name: "qBittorrent", color: "#16a34a", icon: "Q", iconKey: "qbittorrent" },
@@ -113,13 +127,163 @@ function setBanner(element, text, tone = "muted") {
   element.hidden = false;
 }
 
+function setTwoFactorMessage(text = "", tone = "muted") {
+  els.twoFactorMessage.textContent = text;
+  els.twoFactorMessage.className = `two-factor-message ${tone}`;
+  els.twoFactorMessage.hidden = !text;
+}
+
+function clearTwoFactorCode() {
+  els.twoFactorDigits.forEach((input) => {
+    input.value = "";
+    input.disabled = false;
+  });
+}
+
+function twoFactorCode() {
+  return els.twoFactorDigits.map((input) => input.value).join("");
+}
+
+function submitTwoFactorWhenComplete() {
+  if (!twoFactorSubmitting && /^\d{6}$/.test(twoFactorCode())) {
+    els.twoFactorForm.requestSubmit();
+  }
+}
+
+function fillTwoFactorDigits(value, startIndex = 0) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!digits) return;
+  digits.split("").forEach((digit, offset) => {
+    const input = els.twoFactorDigits[startIndex + offset];
+    if (input) input.value = digit;
+  });
+  const nextIndex = Math.min(startIndex + digits.length, els.twoFactorDigits.length - 1);
+  els.twoFactorDigits[nextIndex]?.focus();
+  submitTwoFactorWhenComplete();
+}
+
+function fnosConnectionKey(config) {
+  return [config.endpoint || `${config.nasHost}:${config.nasPort}`, config.username, config.deviceId].join("\n");
+}
+
+function resetFnosClient(client = null) {
+  if (client && sharedFnosClient !== client) {
+    client.close();
+    return;
+  }
+  sharedFnosClient?.close();
+  sharedFnosClient = null;
+  sharedFnosClientKey = "";
+  sharedFnosLogin = null;
+}
+
+async function persistFnosAuthSession(client, config) {
+  const session = client.getAuthSession();
+  if (!session) return;
+  config.fnosAuthSession = session;
+  if (activeConfig) activeConfig = { ...activeConfig, fnosAuthSession: session };
+  await saveFnosAuthSession(session);
+}
+
+async function authenticatedFnosClient(config) {
+  const key = fnosConnectionKey(config);
+  if (sharedFnosClientKey === key && sharedFnosClient?.isAuthenticated()) {
+    return sharedFnosClient;
+  }
+  if (sharedFnosClientKey === key && sharedFnosLogin) {
+    return sharedFnosLogin;
+  }
+
+  resetFnosClient();
+  const client = new FnosClient(config);
+  sharedFnosClient = client;
+  sharedFnosClientKey = key;
+  sharedFnosLogin = (async () => {
+    await client.connect();
+    await client.authenticate(config.fnosAuthSession);
+    await persistFnosAuthSession(client, config);
+    return client;
+  })();
+
+  try {
+    return await sharedFnosLogin;
+  } catch (error) {
+    if (!(error instanceof TwoFactorRequiredError)) {
+      resetFnosClient(client);
+    }
+    throw error;
+  } finally {
+    sharedFnosLogin = null;
+  }
+}
+
+function showCredentialLogin(config = activeConfig) {
+  pendingTwoFactorConfig = null;
+  twoFactorSubmitting = false;
+  els.loginHeading.textContent = "连接飞牛";
+  els.loginForm.hidden = false;
+  els.twoFactorForm.hidden = true;
+  clearTwoFactorCode();
+  els.twoFactorTrust.checked = false;
+  setTwoFactorMessage();
+  if (config) fillLogin(config);
+}
+
+function showTwoFactor(config) {
+  pendingTwoFactorConfig = config;
+  twoFactorSubmitting = false;
+  activeConfig = config;
+  stopRealtime();
+  applyTheme(config);
+  applyPopupSize(config);
+  els.loginView.hidden = false;
+  els.navSetupView.hidden = true;
+  els.dashboardView.hidden = true;
+  els.loginHeading.textContent = "二次验证";
+  els.loginForm.hidden = true;
+  els.twoFactorForm.hidden = false;
+  els.twoFactorAccount.textContent = config.username || "当前账号";
+  clearTwoFactorCode();
+  els.twoFactorTrust.checked = true;
+  setTwoFactorMessage();
+  if (!config.onboardingComplete) setupAutoLoaded = false;
+  els.loginBanner.hidden = true;
+  requestAnimationFrame(() => els.twoFactorDigits[0]?.focus());
+}
+
+async function finishAuthentication(config) {
+  const nextConfig = config.isLoggedIn
+    ? config
+    : { ...config, isLoggedIn: true, onboardingComplete: false };
+  if (!config.isLoggedIn) {
+    await saveConfig(nextConfig);
+  }
+  const savedConfig = await loadConfig();
+  pendingTwoFactorConfig = null;
+  els.loginForm.hidden = false;
+  els.twoFactorForm.hidden = true;
+  setBanner(els.loginBanner, "登录成功", "ok");
+  if (savedConfig.onboardingComplete) showDashboard(savedConfig);
+  else showSetup(savedConfig);
+}
+
+function handleTwoFactor(error, config) {
+  if (!(error instanceof TwoFactorRequiredError)) return false;
+  showTwoFactor(config);
+  return true;
+}
+
 function applyTheme(config) {
-  const darkMode = Boolean(config.darkMode);
+  const darkMode = resolveThemeMode(config.themeMode, config.darkMode) === "dark";
   document.body.classList.toggle("dark", darkMode);
   if (!els.theme) return;
-  els.theme.title = darkMode ? "当前深色模式，点击切到浅色" : "当前浅色模式，点击切到深色";
+  const followsSystem = config.themeMode === "system";
+  const currentMode = followsSystem ? "跟随系统" : darkMode ? "深色" : "浅色";
+  const nextMode = themeModeOptions[(themeModeOptions.indexOf(config.themeMode) + 1) % themeModeOptions.length] || "light";
+  const nextModeLabel = nextMode === "system" ? "跟随系统" : nextMode === "dark" ? "深色" : "浅色";
+  els.theme.title = `当前${currentMode}${followsSystem ? `（系统为${darkMode ? "深色" : "浅色"}）` : ""}，点击切换为${nextModeLabel}`;
   els.theme.setAttribute("aria-label", els.theme.title);
-  els.theme.innerHTML = `<img src="${darkMode ? moonIcon : sunIcon}" alt="" />`;
+  els.theme.innerHTML = `<img src="${followsSystem ? systemThemeIcon : darkMode ? moonIcon : sunIcon}" alt="" />`;
 }
 
 function normalizePopupSize(size = "small") {
@@ -991,10 +1155,8 @@ async function readDashboard(config) {
   els.onlineDot.className = "status-dot pending";
   setLogoConnectionState(null);
   if (els.lastUpdated) els.lastUpdated.textContent = "正在刷新";
-  const client = new FnosClient(config);
   try {
-    await client.connect();
-    await client.login();
+    const client = await authenticatedFnosClient(config);
     const [dashboard, containersResult] = await Promise.all([
       client.getDashboard(),
       client.getDockerContainers().catch(() => ({ rsp: [] }))
@@ -1032,22 +1194,21 @@ async function readDashboard(config) {
       els.lastUpdated.textContent = `已更新 ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
     }
   } catch (error) {
+    if (handleTwoFactor(error, config)) return;
+    resetFnosClient();
     els.onlineDot.className = "status-dot bad";
     setLogoConnectionState(false);
     if (els.lastUpdated) els.lastUpdated.textContent = error.message || "连接失败";
   } finally {
     refreshInFlight = false;
-    client.close();
   }
 }
 
 async function loadDockerCandidates(config, { silent = false } = {}) {
   if (!silent) setBanner(els.setupBanner, "读取 Docker 中", "muted");
   const nextConfig = { ...config, services: collectSetupServices() };
-  const client = new FnosClient(nextConfig);
   try {
-    await client.connect();
-    await client.login();
+    const client = await authenticatedFnosClient(nextConfig);
     const result = await client.getDockerContainers();
     const existingUrls = new Set(collectSetupServices().map((service) => service.url));
     const discoveredServices = await withDockerServiceIcons(dockerServicesFromContainers(result.rsp || [], nextConfig));
@@ -1055,9 +1216,9 @@ async function loadDockerCandidates(config, { silent = false } = {}) {
     dockerServices.forEach(serviceRow);
     setBanner(els.setupBanner, `已从 Docker 读取 ${discoveredServices.length} 个服务，还可手动添加个人网站导航`, "ok");
   } catch (error) {
+    if (handleTwoFactor(error, nextConfig)) return;
+    resetFnosClient();
     setBanner(els.setupBanner, error.message || "未读取到 Docker 服务，还可手动添加个人网站导航", "error");
-  } finally {
-    client.close();
   }
 }
 
@@ -1161,25 +1322,104 @@ async function init() {
     els.loginView.hidden = false;
     els.navSetupView.hidden = true;
     els.dashboardView.hidden = true;
+    showCredentialLogin(config);
   }
 }
 
 els.loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const config = collectLogin();
+  const config = clearFnosAuthSession({ ...collectLogin(), endpoint: "" });
   setBanner(els.loginBanner, "登录中", "muted");
-  const client = new FnosClient(config);
+  resetFnosClient();
+  await saveFnosAuthSession(null);
   try {
-    await client.connect();
-    await client.login();
-    await saveConfig({ ...config, isLoggedIn: true, onboardingComplete: false });
-    setBanner(els.loginBanner, "登录成功", "ok");
-    showSetup(await loadConfig());
+    await authenticatedFnosClient(config);
+    await finishAuthentication(config);
   } catch (error) {
+    if (handleTwoFactor(error, config)) return;
     setBanner(els.loginBanner, error.message || "登录失败", "error");
-  } finally {
-    client.close();
   }
+});
+
+els.twoFactorForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (twoFactorSubmitting) return;
+  const code = twoFactorCode();
+  if (!/^\d{6}$/.test(code)) {
+    setTwoFactorMessage("请输入 6 位数字验证码", "error");
+    els.twoFactorDigits.find((input) => !input.value)?.focus();
+    return;
+  }
+  if (!pendingTwoFactorConfig || !sharedFnosClient) {
+    showCredentialLogin(activeConfig);
+    setBanner(els.loginBanner, "验证请求已失效，请重新登录", "error");
+    return;
+  }
+
+  twoFactorSubmitting = true;
+  els.twoFactorDigits.forEach((input) => {
+    input.disabled = true;
+  });
+  setTwoFactorMessage("正在验证", "muted");
+  try {
+    await sharedFnosClient.verifyTwoFactor(code, { trustDevice: els.twoFactorTrust.checked });
+    await persistFnosAuthSession(sharedFnosClient, pendingTwoFactorConfig);
+    await finishAuthentication(pendingTwoFactorConfig);
+  } catch (error) {
+    setTwoFactorMessage(error.message || "验证码错误或已过期", "error");
+    clearTwoFactorCode();
+    els.twoFactorDigits[0]?.focus();
+  } finally {
+    twoFactorSubmitting = false;
+    els.twoFactorDigits.forEach((input) => {
+      input.disabled = false;
+    });
+  }
+});
+
+els.twoFactorDigits.forEach((input, index) => {
+  input.addEventListener("focus", () => input.select());
+  input.addEventListener("input", () => {
+    const digits = input.value.replace(/\D/g, "");
+    input.value = digits.slice(-1);
+    if (digits.length > 1) {
+      fillTwoFactorDigits(digits, index);
+      return;
+    }
+    if (input.value && index < els.twoFactorDigits.length - 1) {
+      els.twoFactorDigits[index + 1].focus();
+    }
+    submitTwoFactorWhenComplete();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Backspace" && !input.value && index > 0) {
+      event.preventDefault();
+      els.twoFactorDigits[index - 1].value = "";
+      els.twoFactorDigits[index - 1].focus();
+    } else if (event.key === "ArrowLeft" && index > 0) {
+      event.preventDefault();
+      els.twoFactorDigits[index - 1].focus();
+    } else if (event.key === "ArrowRight" && index < els.twoFactorDigits.length - 1) {
+      event.preventDefault();
+      els.twoFactorDigits[index + 1].focus();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      els.twoFactorForm.requestSubmit();
+    }
+  });
+  input.addEventListener("paste", (event) => {
+    const digits = event.clipboardData?.getData("text").replace(/\D/g, "").slice(0, 6) || "";
+    if (!digits) return;
+    event.preventDefault();
+    const startIndex = digits.length === 6 ? 0 : index;
+    fillTwoFactorDigits(digits, startIndex);
+  });
+});
+
+els.twoFactorBack.addEventListener("click", () => {
+  resetFnosClient();
+  showCredentialLogin(pendingTwoFactorConfig || activeConfig);
+  setBanner(els.loginBanner, "已返回账号登录", "muted");
 });
 
 els.resourceToggle.addEventListener("click", () => setResourceExpanded(!resourceExpanded));
@@ -1197,11 +1437,28 @@ els.accessMode.addEventListener("click", async () => {
   renderServices(next);
 });
 els.theme.addEventListener("click", async () => {
-  const darkMode = !activeConfig.darkMode;
-  const next = { ...activeConfig, darkMode, themeMode: darkMode ? "dark" : "light" };
+  const currentIndex = themeModeOptions.indexOf(activeConfig.themeMode);
+  const themeMode = themeModeOptions[(currentIndex + 1) % themeModeOptions.length] || "light";
+  const darkMode = resolveThemeMode(themeMode) === "dark";
+  const next = { ...activeConfig, darkMode, themeMode };
   activeConfig = next;
   await saveConfig(next);
   applyTheme(next);
+});
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (activeConfig?.themeMode === "system") applyTheme(activeConfig);
+});
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !activeConfig) return;
+  activeConfig = {
+    ...activeConfig,
+    ...(changes.themeMode ? { themeMode: changes.themeMode.newValue } : {}),
+    ...(changes.darkMode ? { darkMode: changes.darkMode.newValue } : {}),
+    ...(changes.services ? { services: changes.services.newValue || [] } : {}),
+    ...(changes.fnosAuthSession ? { fnosAuthSession: changes.fnosAuthSession.newValue || null } : {})
+  };
+  if (changes.themeMode || changes.darkMode) applyTheme(activeConfig);
+  if (changes.services) renderServices(activeConfig);
 });
 els.size.addEventListener("click", async () => {
   const next = { ...activeConfig, popupSize: nextPopupSize(activeConfig.popupSize) };

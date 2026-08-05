@@ -1,6 +1,6 @@
 (function () {
   const ROOT_ID = "fnos-service-capture-root";
-  const WIDGET_VERSION = "2026-07-20-icon-preview";
+  const WIDGET_VERSION = "2026-08-05-quick-add";
   const defaultConfig = {
     nasHost: "",
     nasPort: "5666",
@@ -17,8 +17,8 @@
 
   if (!/^https?:$/.test(window.location.protocol)) return;
   const existingRoot = document.getElementById(ROOT_ID);
-  if (existingRoot?.dataset.version === WIDGET_VERSION) return;
-  existingRoot?.remove();
+  const hasCurrentWidget = existingRoot?.dataset.version === WIDGET_VERSION;
+  if (!hasCurrentWidget) existingRoot?.remove();
 
   function normalizeHost(value) {
     const raw = (value || "").trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
@@ -134,7 +134,7 @@
           url: service.url,
           iconKey: iconData ? "" : "server",
           iconData,
-          source: "nas"
+          source: service.source || ""
         }
       ]
     });
@@ -172,6 +172,120 @@
     return ignored.includes(window.location.origin.toLowerCase());
   }
 
+  function showQuickAddToast({ message, ok, iconData, name }) {
+    const toastId = "fnosconnect-quick-add-toast";
+    document.getElementById(toastId)?.remove();
+    const host = document.createElement("div");
+    host.id = toastId;
+    document.documentElement.append(host);
+    const shadow = host.attachShadow({ mode: "closed" });
+    shadow.innerHTML = `
+      <style>
+        :host {
+          all: initial;
+          position: fixed;
+          top: 18px;
+          right: 18px;
+          z-index: 2147483647;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+        }
+        .toast {
+          display: grid;
+          grid-template-columns: 38px minmax(0, 1fr);
+          align-items: center;
+          gap: 10px;
+          width: min(310px, calc(100vw - 36px));
+          padding: 10px 12px;
+          border: 1px solid rgba(200, 209, 223, 0.82);
+          border-radius: 12px;
+          background: rgba(255, 255, 255, 0.96);
+          color: #172033;
+          box-shadow: 0 12px 34px rgba(37, 54, 89, 0.18);
+          backdrop-filter: blur(16px);
+          animation: enter 160ms ease-out;
+        }
+        .icon {
+          display: grid;
+          place-items: center;
+          width: 38px;
+          height: 38px;
+          overflow: hidden;
+          border-radius: 10px;
+          background: rgba(77, 142, 255, 0.12);
+          color: #1d5fd7;
+          font-size: 16px;
+          font-weight: 700;
+        }
+        .icon img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+        }
+        strong, span {
+          display: block;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        strong {
+          font-size: 12px;
+          line-height: 17px;
+        }
+        span {
+          margin-top: 2px;
+          color: ${ok ? "#0f9f6e" : "#c7362f"};
+          font-size: 11px;
+          line-height: 16px;
+        }
+        @keyframes enter {
+          from { opacity: 0; transform: translateY(-6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      </style>
+      <div class="toast">
+        <div class="icon"></div>
+        <div><strong></strong><span></span></div>
+      </div>
+    `;
+    const icon = shadow.querySelector(".icon");
+    const title = shadow.querySelector("strong");
+    const status = shadow.querySelector("span");
+    title.textContent = name || defaultServiceName();
+    status.textContent = message;
+    if (iconData) {
+      const image = document.createElement("img");
+      image.src = iconData;
+      image.alt = "";
+      icon.append(image);
+    } else {
+      icon.textContent = serviceInitial(name);
+    }
+    setTimeout(() => host.remove(), 2600);
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type !== "FNOSCONNECT_ADD_CURRENT_PAGE") return false;
+    (async () => {
+      const config = await loadConfig();
+      const name = defaultServiceName();
+      const url = currentServiceUrl();
+      const iconData = await detectServiceIcon();
+      const result = await saveService({
+        name,
+        url,
+        iconData,
+        source: isKnownNasSite(config) ? "nas" : ""
+      });
+      showQuickAddToast({ ...result, iconData, name });
+      sendResponse(result);
+    })().catch((error) => {
+      const result = { ok: false, message: error.message || "添加失败" };
+      showQuickAddToast({ ...result, name: defaultServiceName() });
+      sendResponse(result);
+    });
+    return true;
+  });
+
   function createWidget(config) {
     const host = document.createElement("div");
     host.id = ROOT_ID;
@@ -179,13 +293,19 @@
     document.documentElement.append(host);
     function syncTheme(configOrMode) {
       const mode = typeof configOrMode === "string" ? configOrMode : configOrMode?.themeMode;
-      host.classList.toggle("dark", mode === "dark");
+      const resolvedMode = mode === "system"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+        : mode;
+      host.classList.toggle("dark", resolvedMode === "dark");
     }
     syncTheme(config);
     chrome.storage.onChanged.addListener((changes, areaName) => {
       if (areaName === "local" && (changes.themeMode || changes.darkMode)) {
         syncTheme(changes.themeMode?.newValue || (changes.darkMode?.newValue === true ? "dark" : "light"));
       }
+    });
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      loadConfig().then((nextConfig) => syncTheme(nextConfig));
     });
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
@@ -572,7 +692,7 @@
         return;
       }
       try {
-        const result = await saveService({ name, url, iconData: detectedIconData });
+        const result = await saveService({ name, url, iconData: detectedIconData, source: "nas" });
         setStatus(result.message, !result.ok);
         if (result.ok) setTimeout(() => host.classList.remove("open"), 900);
       } catch (error) {
@@ -582,6 +702,6 @@
   }
 
   loadConfig().then((config) => {
-    if (isKnownNasSite(config) && !currentServiceExists(config) && !currentServiceIgnored(config)) createWidget(config);
+    if (!hasCurrentWidget && isKnownNasSite(config) && !currentServiceExists(config) && !currentServiceIgnored(config)) createWidget(config);
   });
 })();

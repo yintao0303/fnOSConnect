@@ -39,11 +39,6 @@ function generateReqid() {
   return `${timestamp}${random}`;
 }
 
-function generateDid() {
-  const part = () => btoa(String(Math.random())).replaceAll("=", "").slice(0, 15).toLowerCase();
-  return `${btoa(String(Date.now())).replaceAll("=", "").toLowerCase()}-${part()}-${part()}`;
-}
-
 function normalizeEndpoint(endpoint) {
   const trimmed = endpoint.trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
   if (trimmed.startsWith("ws://") || trimmed.startsWith("wss://")) {
@@ -71,11 +66,40 @@ function normalizePublicKey(publicKey) {
   return `-----BEGIN PUBLIC KEY-----\n${publicKey.match(/.{1,64}/g).join("\n")}\n-----END PUBLIC KEY-----`;
 }
 
+export class TwoFactorRequiredError extends Error {
+  constructor(challenge) {
+    super("需要两步验证，请在插件弹窗输入 6 位验证码");
+    this.name = "TwoFactorRequiredError";
+    this.challenge = challenge;
+  }
+}
+
+class AuthSessionRejectedError extends Error {
+  constructor(message = "Token 会话已失效") {
+    super(message);
+    this.name = "AuthSessionRejectedError";
+  }
+}
+
+function responseErrorMessage(response, fallback) {
+  return response?.msg || response?.errmsg || response?.error || fallback;
+}
+
+function responseFailed(response) {
+  const errno = Number(response?.errno);
+  return (Number.isFinite(errno) && errno !== 0)
+    || response?.result === "fail"
+    || response?.success === false;
+}
+
 export class FnosClient {
-  constructor({ endpoint, username, password }) {
-    this.endpoint = endpoint || buildEndpoint(arguments[0]);
+  constructor({ endpoint, username, password, deviceId }) {
+    this.endpoint = buildEndpoint(arguments[0]) || endpoint;
     this.username = username;
     this.password = password;
+    this.deviceId = deviceId || crypto.randomUUID();
+    this.deviceType = "Browser";
+    this.deviceName = "Chrome Extension";
     this.ws = null;
     this.publicKey = null;
     this.sessionId = null;
@@ -84,6 +108,9 @@ export class FnosClient {
     this.secret = null;
     this.pending = new Map();
     this.loginReqid = null;
+    this.twoFactorChallenge = null;
+    this.authToken = "";
+    this.longToken = "";
   }
 
   async connect() {
@@ -139,24 +166,135 @@ export class FnosClient {
       password: this.password,
       stay: true,
       deviceType: "Browser",
-      deviceName: "Chrome Extension",
-      did: generateDid(),
+      deviceName: this.deviceName,
+      did: this.deviceId,
       req: "user.login",
       si: this.sessionId
     };
     this.loginReqid = payload.reqid;
     const response = await this.waitFor(payload.reqid, () => this.sendRaw(this.encryptAuthPayload(payload)), 10000);
-    if (response?.twofaRequired || response?.isBindTwofaSecret) {
-      throw new Error("账号开启了两步验证，当前原型暂未支持 2FA 登录");
+    if (response?.isTwofaEnforced && !response?.isBindTwofaSecret) {
+      throw new Error("此账号需要先在 fnOS 官方网页完成两步验证绑定");
     }
-    if (response?.result !== "succ" || !response.secret) {
+    if (response?.twofaRequired || (response?.isBindTwofaSecret && !response?.isTrustedDevice)) {
+      if (!response?.accessToken) {
+        throw new Error(response?.msg || response?.errmsg || "fnOS 未返回两步验证凭据");
+      }
+      this.twoFactorChallenge = response;
+      throw new TwoFactorRequiredError(response);
+    }
+    if (!response?.secret) {
       throw new Error(response?.msg || response?.errmsg || "登录失败");
     }
+    this.completeAuthentication(response);
+    this.updateAuthTokens(response);
+    return response;
+  }
+
+  async authenticate(authSession = null) {
+    if (this.canRestoreAuthSession(authSession)) {
+      try {
+        return await this.restoreAuthSession(authSession);
+      } catch (error) {
+        if (!(error instanceof AuthSessionRejectedError)) throw error;
+      }
+    }
+    await this.login();
+    return { method: "password", session: this.getAuthSession() };
+  }
+
+  canRestoreAuthSession(authSession) {
+    if (!authSession?.token || !authSession?.secret) return false;
+    return authSession.endpoint === this.endpoint
+      && authSession.username === this.username
+      && authSession.deviceId === this.deviceId;
+  }
+
+  async restoreAuthSession(authSession) {
+    this.secret = authSession.secret;
+    this.authToken = authSession.token;
+    this.longToken = authSession.longToken || "";
+
+    const response = await this.request("user.authToken", {
+      main: true,
+      token: this.authToken,
+      si: this.sessionId
+    });
+    if (Number(response?.errno) === 135168) {
+      if (!this.longToken) throw new AuthSessionRejectedError();
+      const refreshed = await this.request("user.tokenLogin", {
+        deviceType: this.deviceType,
+        deviceName: this.deviceName,
+        did: this.deviceId,
+        si: this.sessionId,
+        token: this.longToken
+      });
+      if (responseFailed(refreshed) || !refreshed?.token) {
+        throw new AuthSessionRejectedError(responseErrorMessage(refreshed, "Token 会话已失效"));
+      }
+      this.updateAuthTokens(refreshed);
+      return { method: "longToken", response: refreshed, session: this.getAuthSession() };
+    }
+    if (responseFailed(response)) {
+      throw new AuthSessionRejectedError(responseErrorMessage(response, "Token 会话已失效"));
+    }
+    this.updateAuthTokens(response);
+    return { method: "token", response, session: this.getAuthSession() };
+  }
+
+  async verifyTwoFactor(code, { trustDevice = false } = {}) {
+    const challenge = this.twoFactorChallenge;
+    if (!challenge?.accessToken) {
+      throw new Error("两步验证请求已失效，请重新登录");
+    }
+    const payload = {
+      reqid: generateReqid(),
+      code: String(code || "").trim(),
+      isTrustedDevice: Boolean(trustDevice),
+      accessToken: challenge.accessToken,
+      stay: 1,
+      deviceType: this.deviceType,
+      deviceName: this.deviceName,
+      did: this.deviceId,
+      req: "user.2fa.loginVerify",
+      si: this.sessionId
+    };
+    const response = await this.waitFor(payload.reqid, () => this.sendRaw(this.encryptAuthPayload(payload)), 10000);
+    if (!response?.secret) {
+      throw new Error(response?.msg || response?.errmsg || "验证码错误或已过期");
+    }
+    this.completeAuthentication(response);
+    this.updateAuthTokens(response);
+    this.twoFactorChallenge = null;
+    return response;
+  }
+
+  completeAuthentication(response) {
     this.secret = this.decryptLoginSecret(response.secret);
     if (!this.secret) {
       throw new Error("登录成功但 secret 解密失败");
     }
-    return response;
+  }
+
+  updateAuthTokens(response) {
+    this.authToken = response?.token || this.authToken;
+    this.longToken = response?.longToken || this.longToken;
+  }
+
+  getAuthSession() {
+    if (!this.authToken || !this.secret) return null;
+    return {
+      token: this.authToken,
+      longToken: this.longToken,
+      secret: this.secret,
+      endpoint: this.endpoint,
+      username: this.username,
+      deviceId: this.deviceId
+    };
+  }
+
+  isAuthenticated() {
+    return this.ws?.readyState === WebSocket.OPEN && Boolean(this.secret);
   }
 
   async getDashboard() {

@@ -11,7 +11,7 @@
       <section id="loginView" class="login-view">
         <header class="page-head">
           <p class="eyebrow">fnOS NAS</p>
-          <h1>连接飞牛</h1>
+          <h1 id="loginHeading">连接飞牛</h1>
         </header>
         <div id="loginBanner" class="banner muted" hidden></div>
         <form id="loginForm" class="login-form">
@@ -36,6 +36,26 @@
             <input id="loginPassword" type="password" autocomplete="current-password" />
           </label>
           <button class="primary" type="submit">登录</button>
+        </form>
+        <form id="twoFactorForm" class="login-form two-factor-form" hidden>
+          <p class="two-factor-copy">
+            账号 <strong id="twoFactorAccount"></strong> 已开启两步验证，请输入身份验证器中的 6 位验证码。
+          </p>
+          <div class="two-factor-code-grid" aria-label="6 位验证码">
+            <input class="two-factor-digit" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="验证码第 1 位" />
+            <input class="two-factor-digit" inputmode="numeric" maxlength="1" aria-label="验证码第 2 位" />
+            <input class="two-factor-digit" inputmode="numeric" maxlength="1" aria-label="验证码第 3 位" />
+            <input class="two-factor-digit" inputmode="numeric" maxlength="1" aria-label="验证码第 4 位" />
+            <input class="two-factor-digit" inputmode="numeric" maxlength="1" aria-label="验证码第 5 位" />
+            <input class="two-factor-digit" inputmode="numeric" maxlength="1" aria-label="验证码第 6 位" />
+          </div>
+          <label class="check two-factor-trust">
+            <input id="twoFactorTrust" type="checkbox" checked />
+            信任本设备
+          </label>
+          <p class="two-factor-trust-help">勾选后，此浏览器后续登录通常无需再次验证；不勾选时，每次重新打开插件都需要输入验证码。可在 fnOS 的登录设备管理中撤销信任。</p>
+          <div id="twoFactorMessage" class="two-factor-message" hidden></div>
+          <button id="twoFactorBackBtn" class="two-factor-back" type="button">返回账号登录</button>
         </form>
       </section>
 
@@ -129,7 +149,7 @@
           <article class="metric resource-card">
             <div class="resource-head">
               <img id="uptimeIcon" alt="" />
-              <strong id="resourceName">Todd</strong>
+              <strong id="resourceName">fnOS</strong>
             </div>
             <div class="resource-body single">
               <span class="label">本次运行</span>

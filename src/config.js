@@ -43,12 +43,15 @@ export const defaultConfig = {
   endpoint: "",
   username: "",
   password: "",
+  deviceId: "",
+  fnosAuthSession: null,
   isLoggedIn: false,
   onboardingComplete: false,
   darkMode: false,
   themeMode: "light",
   popupSize: "small",
   logoAnimation: true,
+  contextMenuEnabled: true,
   refreshInterval: 5,
   accessSwitchEnabled: false,
   accessMode: "internal",
@@ -61,20 +64,36 @@ export const defaultConfig = {
   ignoredServiceOrigins: []
 };
 
+export function normalizeThemeMode(themeMode, legacyDarkMode = false) {
+  if (["system", "light", "dark"].includes(themeMode)) return themeMode;
+  return legacyDarkMode === true ? "dark" : "light";
+}
+
+export function resolveThemeMode(themeMode, legacyDarkMode = false) {
+  const normalized = normalizeThemeMode(themeMode, legacyDarkMode);
+  if (normalized !== "system") return normalized;
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
 export async function loadConfig() {
   const result = await chrome.storage.local.get(defaultConfig);
   const migrated = migrateConfig(result);
-  const themeMode = migrated.themeMode === "dark" || migrated.themeMode === "light"
-    ? migrated.themeMode
-    : migrated.darkMode === true ? "dark" : "light";
+  const deviceId = migrated.deviceId || crypto.randomUUID();
+  if (!migrated.deviceId) {
+    await chrome.storage.local.set({ deviceId });
+  }
+  const themeMode = normalizeThemeMode(migrated.themeMode, migrated.darkMode);
   const accessSwitchEnabled = typeof migrated.accessSwitchEnabled === "boolean"
     ? migrated.accessSwitchEnabled
     : Boolean(migrated.internalHost || migrated.externalHost);
   return {
     ...defaultConfig,
     ...migrated,
+    deviceId,
     themeMode,
-    darkMode: themeMode === "dark",
+    darkMode: resolveThemeMode(themeMode) === "dark",
     popupSize: migrated.popupSize === "large" ? "large" : "small",
     accessSwitchEnabled,
     nasHost: normalizeAccessHost(migrated.nasHost),
@@ -99,6 +118,14 @@ export async function saveConfig(config) {
     ...normalizedConfig,
     endpoint: buildEndpoint(normalizedConfig)
   });
+}
+
+export async function saveFnosAuthSession(session) {
+  await chrome.storage.local.set({ fnosAuthSession: session || null });
+}
+
+export function clearFnosAuthSession(config = {}) {
+  return { ...config, fnosAuthSession: null };
 }
 
 export function migrateConfig(config) {

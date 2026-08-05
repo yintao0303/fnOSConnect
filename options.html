@@ -17,6 +17,7 @@
         <button class="tab-button active" type="button" data-tab="account">账号</button>
         <button class="tab-button" type="button" data-tab="nav">个人导航</button>
         <button class="tab-button" type="button" data-tab="system">系统设置</button>
+        <button class="tab-button" type="button" data-tab="about">关于</button>
       </nav>
 
       <form id="settingsForm">
@@ -56,6 +57,7 @@
                 <p class="hint">维护 popup 中展示的个人导航。NAS 服务支持内外网切换，普通网站保持原地址。</p>
               </div>
               <div class="inline-actions">
+                <button id="sortServicesBtn" type="button" class="text-button">排序</button>
                 <button id="loadDockerBtn" type="button" class="text-button">从 Docker 读取</button>
                 <button id="addServiceBtn" type="button" class="text-button">添加</button>
               </div>
@@ -84,7 +86,11 @@
                 <strong>主题</strong>
                 <small>设置页和 popup 的显示风格</small>
               </span>
-              <div class="switch-tabs" role="group" aria-label="主题">
+              <div class="switch-tabs theme-tabs" role="group" aria-label="主题">
+                <button class="switch-tab theme-tab" type="button" data-theme-mode="system">
+                  <img src="./images/system.svg" alt="" />
+                  <span>跟随系统</span>
+                </button>
                 <button class="switch-tab theme-tab active" type="button" data-theme-mode="light">
                   <img src="./images/sun.svg" alt="" />
                   <span>浅色</span>
@@ -119,6 +125,18 @@
               </span>
               <label class="ios-switch" aria-label="启用 Logo 动画">
                 <input id="logoAnimation" type="checkbox" />
+                <span class="ios-switch-track">
+                  <span class="ios-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>右键快速添加</strong>
+                <small>在网页右键菜单中显示“添加到 fnOSConnect”</small>
+              </span>
+              <label class="ios-switch" aria-label="启用右键快速添加">
+                <input id="contextMenuEnabled" type="checkbox" checked />
                 <span class="ios-switch-track">
                   <span class="ios-switch-thumb"></span>
                 </span>
@@ -198,20 +216,114 @@
           </section>
         </section>
 
+        <section class="tab-panel" data-panel="about">
+          <section class="about-page">
+            <div class="about-hero">
+              <div class="about-brand-mark" aria-hidden="true"></div>
+              <div class="about-hero-copy">
+                <span class="about-kicker">为飞牛 NAS 打造的浏览器入口</span>
+                <h2>fnOSConnect</h2>
+                <p>在浏览器中快速查看 fnOS 运行状态、访问个人服务，并把常用网站与 Docker 应用整理成属于你的 NAS 导航中心。</p>
+                <div class="about-meta">
+                  <span id="aboutVersion">v1.2</span>
+                  <span>Chrome 扩展</span>
+                  <span>本地优先</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="about-feature-grid">
+              <article class="about-feature-card"><span class="about-feature-icon">NAS</span><div><strong>状态随时可见</strong><p>集中查看处理器、内存、磁盘、网络及设备运行信息。</p></div></article>
+              <article class="about-feature-card"><span class="about-feature-icon">NAV</span><div><strong>个人导航中心</strong><p>统一整理 NAS 服务、Docker 应用和日常使用的网站入口。</p></div></article>
+              <article class="about-feature-card"><span class="about-feature-icon">2FA</span><div><strong>安全连接 fnOS</strong><p>支持两步验证、可信设备与认证会话复用。</p></div></article>
+              <article class="about-feature-card"><span class="about-feature-icon">+</span><div><strong>网页快速收藏</strong><p>通过右键菜单获取网站名称与图标，一键加入个人导航。</p></div></article>
+            </div>
+
+            <section class="about-section">
+              <div class="about-section-head"><div><span>CHANGELOG</span><h2>更新日志</h2></div><p>持续打磨连接体验与个人导航能力。</p></div>
+              <div class="changelog-list">
+                <article class="changelog-item current">
+                  <div class="changelog-version"><strong>v1.2</strong><span>当前版本</span></div>
+                  <div class="changelog-content"><h3>安全登录与个人导航全面升级</h3><ul><li>新增 fnOS 两步验证、可信设备与登录会话复用。</li><li>新增网页右键快速添加、站点图标获取和右键功能开关。</li><li>重做个人导航添加流程，支持完整图标管理与宫格拖拽排序。</li><li>新增跟随系统主题、跨页面实时同步和统一 Message 提示。</li><li>新增关于、更新日志与打赏支持页面。</li></ul></div>
+                </article>
+                <article class="changelog-item">
+                  <div class="changelog-version"><strong>v1.1</strong><span>网络访问优化</span></div>
+                  <div class="changelog-content"><h3>内外网连接规则优化</h3><ul><li>移除“优先使用 WSS/HTTPS”选项，内网统一使用 HTTP/WS 协议。</li><li>内外网地址支持单独设置端口，内网端口默认回退 NAS 主端口。</li><li>系统快捷入口（飞牛、影视、相册）切换内外网时，Host 和端口同步跟随。</li></ul></div>
+                </article>
+                <article class="changelog-item">
+                  <div class="changelog-version"><strong>v1.0</strong><span>首个版本</span></div>
+                  <div class="changelog-content"><h3>fnOSConnect 正式启程</h3><ul><li>支持 fnOS 登录、资源状态展示与定时刷新。</li><li>支持个人导航、Docker 服务发现和内外网切换。</li><li>支持 qBittorrent 下载任务摘要与快捷入口。</li></ul></div>
+                </article>
+              </div>
+            </section>
+
+            <section class="about-section donation-section">
+              <div class="donation-copy">
+                <span>SUPPORT</span>
+                <h2>请我吃个鸡腿</h2>
+                <p>你的支持会变成更新动力，也可能顺手消灭几个 Bug。感谢每一份鼓励。</p>
+              </div>
+              <button class="donation-chicken-button" type="button" data-payment-preview aria-label="打开微信和支付宝收款码">
+                <img src="./images/chicken.svg" alt="" />
+                <span>点我投喂</span>
+              </button>
+            </section>
+          </section>
+        </section>
+
         <footer class="actions">
           <button type="submit" class="primary">保存</button>
           <button id="testBtn" type="button" data-tab-action="account">测试连接</button>
           <button id="logoutBtn" type="button">退出登录</button>
-          <span id="saveStatus"></span>
         </footer>
       </form>
     </main>
+    <span id="saveStatus" role="status" aria-live="polite" hidden></span>
     <div class="settings-portal" aria-hidden="true">
       <div class="settings-portal-orbit">
         <span class="settings-portal-logo portal-logo-back"></span>
         <span class="settings-portal-logo portal-logo-mid"></span>
         <span class="settings-portal-logo portal-logo-front"></span>
       </div>
+    </div>
+    <div id="paymentPreviewModal" class="modal-backdrop payment-preview-backdrop" hidden>
+      <div id="chickenRain" class="chicken-rain" aria-hidden="true"></div>
+      <section class="payment-preview-panel" role="dialog" aria-modal="true" aria-labelledby="paymentPreviewTitle">
+        <header class="payment-preview-head">
+          <div><h2 id="paymentPreviewTitle">请我吃个鸡腿</h2><p>选择微信或支付宝扫码支持</p></div>
+          <button id="paymentPreviewClose" class="icon-button" type="button" aria-label="关闭">×</button>
+        </header>
+        <div class="payment-preview-body">
+          <div class="payment-preview-grid">
+            <img src="./images/wechat.jpg" alt="微信收款码" />
+            <img src="./images/alipay.jpg" alt="支付宝收款码" />
+          </div>
+        </div>
+      </section>
+      <div id="chickenMascot" class="chicken-mascot" aria-hidden="true">
+        <img class="chicken-mascot-wait" src="./images/chicken-mascot-wait.png" alt="" />
+        <img class="chicken-mascot-blink" src="./images/chicken-mascot-blink.png" alt="" />
+        <img class="chicken-mascot-happy" src="./images/chicken-mascot-happy.png" alt="" />
+        <span id="chickenMascotMouth" class="chicken-mascot-mouth"></span>
+      </div>
+    </div>
+    <div id="serviceModal" class="modal-backdrop" hidden>
+      <form id="serviceModalForm" class="modal-panel service-modal-panel" role="dialog" aria-modal="true" aria-labelledby="serviceModalTitle">
+        <header class="modal-head">
+          <div>
+            <h2 id="serviceModalTitle">添加个人导航</h2>
+            <p class="hint">填写服务名称和访问地址，添加后仍可继续调整图标与高级设置。</p>
+          </div>
+          <button id="serviceModalClose" class="icon-button" type="button" aria-label="关闭">×</button>
+        </header>
+        <div class="service-modal-body">
+          <div id="serviceModalRows" class="service-rows service-modal-rows"></div>
+        </div>
+        <footer class="modal-actions">
+          <button id="serviceModalCancel" type="button">取消</button>
+          <button class="primary" type="submit">添加导航</button>
+        </footer>
+      </form>
     </div>
     <div id="dockerModal" class="modal-backdrop" hidden>
       <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="dockerModalTitle">
@@ -226,6 +338,22 @@
         <footer class="modal-actions">
           <button id="dockerCancelBtn" type="button">取消</button>
           <button id="dockerConfirmBtn" class="primary" type="button">加入选中服务</button>
+        </footer>
+      </section>
+    </div>
+    <div id="sortServicesModal" class="modal-backdrop" hidden>
+      <section class="modal-panel sort-services-panel" role="dialog" aria-modal="true" aria-labelledby="sortServicesModalTitle">
+        <header class="modal-head">
+          <div>
+            <h2 id="sortServicesModalTitle">个人导航排序</h2>
+            <p class="hint">拖动导航图标调整顺序，保存后会立即同步到设置页和 popup。</p>
+          </div>
+          <button id="sortServicesModalClose" class="icon-button" type="button" aria-label="关闭">×</button>
+        </header>
+        <div id="sortServicesGrid" class="sort-services-grid"></div>
+        <footer class="modal-actions">
+          <button id="sortServicesCancelBtn" type="button">取消</button>
+          <button id="sortServicesSaveBtn" class="primary" type="button">保存排序</button>
         </footer>
       </section>
     </div>

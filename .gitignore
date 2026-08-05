@@ -1,4 +1,7 @@
 node_modules/
-dist/
+fnOSConnect/
 .DS_Store
 *.log
+.workbuddy/
+tmp/
+*.zip

@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   build: {
+    outDir: "fnOSConnect",
     rollupOptions: {
       input: {
         popup: resolve(__dirname, "popup.html"),
