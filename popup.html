@@ -10,32 +10,65 @@
     <main class="shell">
       <section id="loginView" class="login-view">
         <header class="page-head">
-          <p class="eyebrow">fnOS NAS</p>
+          <p class="eyebrow">fnOS Connect</p>
           <h1 id="loginHeading">连接飞牛</h1>
         </header>
-        <div id="loginBanner" class="banner muted" hidden></div>
-        <form id="loginForm" class="login-form">
+        <form id="loginForm" class="login-form" novalidate>
           <label>
             展示名称（可选）
             <input id="loginDisplayName" placeholder="我的飞牛 NAS" />
           </label>
           <label>
-            NAS 地址
-            <input id="loginHost" placeholder="内网IP、ipv6、域名" />
-          </label>
-          <label>
-            端口
-            <input id="loginPort" inputmode="numeric" placeholder="5666" />
+            NAS 连接地址
+            <span class="connection-address-card">
+              <span class="connection-protocol-row">
+                <span class="connection-protocol-copy">
+                  <strong>连接协议</strong>
+                  <small>http 使用 ws，https 使用 wss</small>
+                </span>
+                <span class="connection-protocol-picker">
+                  <button class="connection-protocol-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                    <span data-protocol-value>http</span>
+                    <span class="connection-protocol-chevron" aria-hidden="true"></span>
+                  </button>
+                  <span class="connection-protocol-menu" role="listbox" aria-label="NAS 连接协议" hidden>
+                    <button type="button" role="option" data-protocol="http" aria-selected="true">http</button>
+                    <button type="button" role="option" data-protocol="https" aria-selected="false">https</button>
+                  </span>
+                  <input id="loginProtocol" type="hidden" value="http" />
+                </span>
+              </span>
+              <span class="connection-endpoint-row">
+                <span class="connection-address-field">
+                  <span class="connection-field-label">地址</span>
+                  <input id="loginHost" placeholder="192.168.1.10 或 nas.example.com" aria-label="NAS 地址" aria-required="true" required />
+                </span>
+                <span class="connection-address-field connection-port-field">
+                  <span class="connection-field-label">端口</span>
+                  <input id="loginPort" type="number" min="1" max="65535" inputmode="numeric" value="5666" placeholder="5666" aria-label="NAS 端口" required />
+                </span>
+              </span>
+              <span class="connection-security-hint">
+                外网反代建议选择 https，并配置有效证书
+              </span>
+            </span>
           </label>
           <label>
             用户名
-            <input id="loginUsername" autocomplete="username" />
+            <input id="loginUsername" autocomplete="username" aria-required="true" required />
           </label>
           <label>
             密码
-            <input id="loginPassword" type="password" autocomplete="current-password" />
+            <input id="loginPassword" type="password" autocomplete="current-password" aria-required="true" required />
           </label>
-          <button class="primary" type="submit">登录</button>
+          <div class="login-submit-area">
+            <button id="loginSubmitBtn" class="login-submit" type="submit">
+              <span class="login-galaxy" aria-hidden="true"></span>
+              <span class="login-submit-label">登录</span>
+              <span class="login-submit-arrow" aria-hidden="true">→</span>
+            </button>
+            <div id="loginBanner" class="banner login-feedback muted" role="status" aria-live="polite" hidden></div>
+          </div>
         </form>
         <form id="twoFactorForm" class="login-form two-factor-form" hidden>
           <p class="two-factor-copy">
@@ -65,6 +98,11 @@
           <h1>个人导航设置</h1>
         </header>
         <div id="setupBanner" class="banner muted">已从 Docker 读取 0 个服务，还可手动添加个人网站导航</div>
+        <div class="route-mode-legend compact-legend" aria-label="地址模式说明">
+          <strong>地址模式<span>点击地址栏左侧图标可切换地址模式</span></strong>
+          <span><i class="route-mode-icon auto" aria-hidden="true"></i><span><b>自动路由</b><small>只读，跟随全局地址并保留应用端口。</small></span></span>
+          <span><i class="route-mode-icon custom" aria-hidden="true"></i><span><b>自定义路由</b><small>可编辑，用于单独的完整 URL。</small></span></span>
+        </div>
         <div class="section-title">
           <h2>个人导航</h2>
           <div class="inline-actions">
@@ -74,7 +112,7 @@
         </div>
         <div id="setupServiceRows" class="service-rows compact"></div>
         <footer class="actions">
-          <button id="setupFinishBtn" class="primary" type="button">完成</button>
+          <button id="setupFinishBtn" class="primary" type="button">完成，并进入导航面板</button>
         </footer>
       </section>
 
@@ -159,19 +197,21 @@
           <article class="metric resource-card gauge-card">
             <div class="resource-head">
               <img id="cpuIcon" alt="" />
-              <strong>CPU</strong>
             </div>
             <div class="resource-body">
               <div>
                 <span class="label">温度</span>
                 <b id="cpuTemp">--</b>
               </div>
-              <div class="gauge">
-                <svg viewBox="0 0 44 44" aria-hidden="true">
-                  <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
-                  <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
-                </svg>
-                <strong id="cpuValue">--</strong>
+              <div class="gauge-column">
+                <strong class="gauge-title">CPU</strong>
+                <div class="gauge">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
+                    <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
+                  </svg>
+                  <strong id="cpuValue">--</strong>
+                </div>
               </div>
             </div>
             <span id="cpuBar" class="metric-proxy" hidden></span>
@@ -179,19 +219,21 @@
           <article class="metric resource-card gauge-card">
             <div class="resource-head">
               <img id="memIcon" alt="" />
-              <strong>内存</strong>
             </div>
             <div class="resource-body">
               <div>
                 <span class="label">已使用</span>
                 <b id="memUsed">--</b>
               </div>
-              <div class="gauge">
-                <svg viewBox="0 0 44 44" aria-hidden="true">
-                  <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
-                  <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
-                </svg>
-                <strong id="memValue">--</strong>
+              <div class="gauge-column">
+                <strong id="memTitle" class="gauge-title capacity-gauge-title">内存</strong>
+                <div class="gauge">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
+                    <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
+                  </svg>
+                  <strong id="memValue">--</strong>
+                </div>
               </div>
             </div>
             <span id="memBar" class="metric-proxy" hidden></span>
@@ -215,37 +257,62 @@
           <article class="metric resource-card gauge-card gpu-card">
             <div class="resource-head">
               <img id="gpuIcon" alt="" />
-              <strong>GPU</strong>
             </div>
             <div class="resource-body">
               <div>
                 <span class="label">温度</span>
                 <b id="gpuTemp">--</b>
               </div>
-              <div class="gauge">
-                <svg viewBox="0 0 44 44" aria-hidden="true">
-                  <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
-                  <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
-                </svg>
-                <strong id="gpuValue">--</strong>
+              <div class="gauge-column">
+                <strong class="gauge-title">GPU</strong>
+                <div class="gauge">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
+                    <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
+                  </svg>
+                  <strong id="gpuValue">--</strong>
+                </div>
               </div>
             </div>
           </article>
-          <article class="metric resource-card">
+          <button id="storageDetailsToggle" class="metric resource-card gauge-card storage-toggle-card" type="button" aria-expanded="false" aria-controls="storageDetailsPanel" aria-label="硬盘容量，点击展开或收起物理硬盘信息">
             <div class="resource-head">
               <img id="diskIcon" alt="" />
-              <strong>硬盘</strong>
             </div>
-            <div class="resource-body split">
+            <div class="resource-body">
               <div>
-                <span class="label">读取</span>
-                <b id="diskRead">--</b>
+                <span class="label">已使用</span>
+                <b id="diskUsed">--</b>
               </div>
-              <div>
-                <span class="label">写入</span>
-                <b id="diskWrite">--</b>
+              <div class="gauge-column">
+                <strong id="diskTitle" class="gauge-title capacity-gauge-title">硬盘</strong>
+                <div class="gauge">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    <circle class="gauge-track" cx="22" cy="22" r="17"></circle>
+                    <circle class="gauge-value" cx="22" cy="22" r="17"></circle>
+                  </svg>
+                  <strong id="diskValue">--</strong>
+                </div>
               </div>
             </div>
+            <span id="diskBar" class="metric-proxy" hidden></span>
+          </button>
+          <article id="storageDetailsPanel" class="storage-details-card" hidden>
+            <div class="physical-disk-head">
+              <div class="physical-disk-head-group">
+                <strong>物理硬盘</strong>
+                <span>使用时长</span>
+                <span>温度</span>
+                <span>健康</span>
+              </div>
+              <div class="physical-disk-head-group" aria-hidden="true">
+                <strong>物理硬盘</strong>
+                <span>使用时长</span>
+                <span>温度</span>
+                <span>健康</span>
+              </div>
+            </div>
+            <div id="physicalDiskList" class="physical-disk-list"></div>
           </article>
         </section>
 
@@ -256,7 +323,7 @@
           <div id="services" class="service-grid launcher"></div>
         </section>
 
-        <section class="details-grid">
+        <section id="containerSection" class="details-grid">
           <div class="detail-panel-wide">
             <div class="section-title small-title">
               <h2>容器</h2>

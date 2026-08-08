@@ -29,12 +29,39 @@
               <input id="displayName" placeholder="我的飞牛 NAS" />
             </label>
             <label>
-              NAS 地址
-              <input id="nasHost" placeholder="内网IP、ipv6、域名" />
-            </label>
-            <label>
-              端口
-              <input id="nasPort" inputmode="numeric" placeholder="5666" />
+              NAS 连接地址
+              <span class="connection-address-card is-readonly">
+                <span class="connection-protocol-row">
+                  <span class="connection-protocol-copy">
+                    <strong>连接协议</strong>
+                    <small>http 使用 ws，https 使用 wss</small>
+                  </span>
+                  <span class="connection-protocol-picker">
+                    <button class="connection-protocol-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" disabled>
+                      <span data-protocol-value>http</span>
+                      <span class="connection-protocol-chevron" aria-hidden="true"></span>
+                    </button>
+                    <span class="connection-protocol-menu" role="listbox" aria-label="NAS 连接协议" hidden>
+                      <button type="button" role="option" data-protocol="http" aria-selected="true">http</button>
+                      <button type="button" role="option" data-protocol="https" aria-selected="false">https</button>
+                    </span>
+                    <input id="nasProtocol" type="hidden" value="http" />
+                  </span>
+                </span>
+                <span class="connection-endpoint-row">
+                  <span class="connection-address-field">
+                    <span class="connection-field-label">地址</span>
+                    <input id="nasHost" placeholder="192.168.1.10 或 nas.example.com" aria-label="NAS 地址" readonly />
+                  </span>
+                  <span class="connection-address-field connection-port-field">
+                    <span class="connection-field-label">端口</span>
+                    <input id="nasPort" type="number" min="1" max="65535" inputmode="numeric" value="5666" placeholder="5666" aria-label="NAS 端口" readonly required />
+                  </span>
+                </span>
+                <span class="connection-security-hint">
+                  连接地址仅在登录时设置；如需更改，请先退出登录
+                </span>
+              </span>
             </label>
             <div class="inline">
               <label>
@@ -54,13 +81,19 @@
             <div class="nav-manager-head">
               <div>
                 <h2>个人导航</h2>
-                <p class="hint">维护 popup 中展示的个人导航。NAS 服务支持内外网切换，普通网站保持原地址。</p>
+                <p class="hint nav-manager-hint">维护 popup 中展示的个人导航。NAS 服务支持内外网切换<button id="routeModeHelpToggle" class="inline-help-button" type="button" aria-label="查看地址模式说明" aria-controls="routeModeHelp" aria-expanded="false" title="查看地址模式说明"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.8 9a2.35 2.35 0 1 1 3.64 1.97c-.9.6-1.44 1.08-1.44 2.03"></path><path d="M12 17h.01"></path></svg></button>，普通网站保持原地址。</p>
               </div>
               <div class="inline-actions">
                 <button id="sortServicesBtn" type="button" class="text-button">排序</button>
                 <button id="loadDockerBtn" type="button" class="text-button">从 Docker 读取</button>
                 <button id="addServiceBtn" type="button" class="text-button">添加</button>
               </div>
+            </div>
+            <div id="routeModeHelp" class="route-mode-legend route-mode-help" aria-label="地址模式说明" hidden>
+              <button id="routeModeHelpClose" class="route-mode-help-close" type="button" aria-label="关闭地址模式说明" title="关闭">×</button>
+              <strong>地址模式<span>点击地址栏左侧图标可切换地址模式</span></strong>
+              <span><i class="route-mode-icon auto" aria-hidden="true"></i><span><b>自动路由</b><small>输入框只读，跟随系统内外网地址，并保留应用端口与路径。</small></span></span>
+              <span><i class="route-mode-icon custom" aria-hidden="true"></i><span><b>自定义路由</b><small>输入框可编辑，适合子域名、统一端口或特殊路径反代。</small></span></span>
             </div>
             <div id="serviceRows" class="service-rows"></div>
           </section>
@@ -132,6 +165,54 @@
             </div>
             <div class="setting-row">
               <span class="setting-copy">
+                <strong>右下角背景动画</strong>
+                <small>关闭后设置页不再展示右下角旋转图形</small>
+              </span>
+              <label class="ios-switch" aria-label="显示右下角背景动画">
+                <input id="showSettingsPortalAnimation" type="checkbox" checked />
+                <span class="ios-switch-track">
+                  <span class="ios-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>显示容器模块</strong>
+                <small>关闭后主面板不再展示容器运行状态</small>
+              </span>
+              <label class="ios-switch" aria-label="显示容器模块">
+                <input id="showContainerModule" type="checkbox" checked />
+                <span class="ios-switch-track">
+                  <span class="ios-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>记住 NAS 状态卡片</strong>
+                <small>记录卡片的展开或收起状态，下次打开主面板时保持一致</small>
+              </span>
+              <label class="ios-switch" aria-label="记住 NAS 状态卡片">
+                <input id="rememberNasStatusState" type="checkbox" checked />
+                <span class="ios-switch-track">
+                  <span class="ios-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
+                <strong>默认展开硬盘信息</strong>
+                <small>打开主面板时自动展开硬盘明细；仅在 NAS 状态卡片展开时生效</small>
+              </span>
+              <label class="ios-switch" aria-label="默认展开硬盘信息">
+                <input id="storageDetailsExpandedByDefault" type="checkbox" />
+                <span class="ios-switch-track">
+                  <span class="ios-switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-copy">
                 <strong>右键快速添加</strong>
                 <small>在网页右键菜单中显示“添加到 fnOSConnect”</small>
               </span>
@@ -144,8 +225,8 @@
             </div>
             <div class="setting-row">
               <span class="setting-copy">
-                <strong>内外网服务</strong>
-                <small>开启后可填写内外网地址，并在 popup 中切换 NAS 服务访问方式</small>
+                <strong>内外网访问</strong>
+                <small>开启后使用完整 URL 连接飞牛，并切换 NAS 服务访问方式</small>
               </span>
               <label class="ios-switch" aria-label="启用内外网服务">
                 <input id="accessSwitchEnabled" type="checkbox" />
@@ -156,8 +237,8 @@
             </div>
             <div id="accessModeRow" class="setting-row">
               <span class="setting-copy">
-                <strong>服务访问方式</strong>
-                <small>只影响 NAS 服务链接，普通网站保持原地址</small>
+                  <strong>当前访问方式</strong>
+                  <small>同时影响飞牛连接和 NAS 服务链接，普通网站保持原地址</small>
               </span>
               <div class="switch-tabs" role="group" aria-label="服务访问方式">
                 <button class="switch-tab access-mode-tab active" type="button" data-access-mode="internal">
@@ -174,23 +255,25 @@
             <div id="accessAddresses" class="access-addresses">
               <label class="address-card">
                 <span class="setting-copy">
-                  <strong>内网地址</strong>
-                  <small>在家中局域网访问 NAS 服务</small>
+                  <strong>飞牛内网地址</strong>
+                  <small>HTTP 地址会自动使用 WS 连接</small>
                 </span>
                 <div class="address-inputs">
-                  <input id="internalHost" placeholder="内网IP地址" />
-                  <input id="internalPort" inputmode="numeric" placeholder="端口" class="port-input" />
+                  <input id="internalHost" placeholder="http://192.168.1.10:5666" />
+                  <button id="testInternalBtn" class="text-button address-test" type="button">测试</button>
+                  <input id="internalPort" type="hidden" />
                 </div>
                 <small id="internalHostHint" class="address-detect-hint"></small>
               </label>
               <label class="address-card">
                 <span class="setting-copy">
-                  <strong>外网地址</strong>
-                  <small>在外部网络访问 NAS 服务</small>
+                  <strong>飞牛外网地址</strong>
+                  <small>推荐 HTTPS，自动使用 WSS 连接</small>
                 </span>
                 <div class="address-inputs">
-                  <input id="externalHost" placeholder="公网IP、ipv6、域名" />
-                  <input id="externalPort" inputmode="numeric" placeholder="端口" class="port-input" />
+                  <input id="externalHost" placeholder="https://nas.example.com:8443" />
+                  <button id="testExternalBtn" class="text-button address-test" type="button">测试</button>
+                  <input id="externalPort" type="hidden" />
                 </div>
                 <small id="externalHostHint" class="address-detect-hint"></small>
               </label>
@@ -225,7 +308,7 @@
                 <h2>fnOSConnect</h2>
                 <p>在浏览器中快速查看 fnOS 运行状态、访问个人服务，并把常用网站与 Docker 应用整理成属于你的 NAS 导航中心。</p>
                 <div class="about-meta">
-                  <span id="aboutVersion">v1.2</span>
+                  <span id="aboutVersion">v1.3</span>
                   <span>Chrome 扩展</span>
                   <span>本地优先</span>
                 </div>
@@ -243,7 +326,11 @@
               <div class="about-section-head"><div><span>CHANGELOG</span><h2>更新日志</h2></div><p>持续打磨连接体验与个人导航能力。</p></div>
               <div class="changelog-list">
                 <article class="changelog-item current">
-                  <div class="changelog-version"><strong>v1.2</strong><span>当前版本</span></div>
+                  <div class="changelog-version"><strong>v1.3</strong><span>当前版本</span></div>
+                  <div class="changelog-content"><h3>连接、状态与界面体验升级</h3><ul><li>内外网地址升级为完整 URL，支持 HTTPS/WSS、FRP、自定义端口与应用独立反代。</li><li>重做登录和导航地址配置，兼容旧配置并修复地址同步、自动路由及重复导航问题。</li><li>NAS 状态新增硬盘容量、用途、温度、健康状态与使用时长，兼容不支持的设备。</li><li>优化大小尺寸布局、展开收起动画、固定顶部栏及多处加载抖动问题。</li><li>新增容器显示、NAS 卡片状态、硬盘默认展开及设置页背景动画开关。</li></ul></div>
+                </article>
+                <article class="changelog-item">
+                  <div class="changelog-version"><strong>v1.2</strong><span>安全登录升级</span></div>
                   <div class="changelog-content"><h3>安全登录与个人导航全面升级</h3><ul><li>新增 fnOS 两步验证、可信设备与登录会话复用。</li><li>新增网页右键快速添加、站点图标获取和右键功能开关。</li><li>重做个人导航添加流程，支持完整图标管理与宫格拖拽排序。</li><li>新增跟随系统主题、跨页面实时同步和统一 Message 提示。</li><li>新增关于、更新日志与打赏支持页面。</li></ul></div>
                 </article>
                 <article class="changelog-item">
@@ -317,6 +404,12 @@
           <button id="serviceModalClose" class="icon-button" type="button" aria-label="关闭">×</button>
         </header>
         <div class="service-modal-body">
+          <div class="service-type-picker" role="group" aria-label="导航类型">
+            <span>导航类型</span>
+            <button type="button" data-service-type="nas" class="active" aria-pressed="true">NAS 应用</button>
+            <button type="button" data-service-type="website" aria-pressed="false">普通网站</button>
+            <small>NAS 应用支持自动路由和内外网切换；普通网站始终使用一个固定地址。</small>
+          </div>
           <div id="serviceModalRows" class="service-rows service-modal-rows"></div>
         </div>
         <footer class="modal-actions">

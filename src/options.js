@@ -1,18 +1,23 @@
-import { buildEndpoint, buildHttpBase, buildInternalHttpBase, buildExternalHttpBase, clearFnosAuthSession, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeHttpBase, normalizeThemeMode, resolveThemeMode, saveConfig, saveFnosAuthSession } from "./config.js";
-import { FnosClient } from "./fnosClient.js";
+import { buildEndpoint, buildHttpBase, buildInternalHttpBase, buildExternalHttpBase, clearFnosAuthSession, composeConnectionUrl, dedupeServices, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeConnectionUrl, normalizeHttpBase, normalizeThemeMode, resolveServiceUrl, resolveThemeMode, saveConfig, saveFnosAuthSession, serviceIdentityKeys, splitConnectionUrl } from "./config.js";
+import { FnosClient, TwoFactorRequiredError } from "./fnosClient.js";
 import { iconByKey, iconPickerMarkup, iconVisualMarkup, serviceIconKey, setupIconPicker } from "./icons.js";
 import { QbitClient } from "./qbitClient.js";
 import "./style.css";
 
 const form = document.querySelector("#settingsForm");
 const displayName = document.querySelector("#displayName");
+const nasProtocol = document.querySelector("#nasProtocol");
 const nasHost = document.querySelector("#nasHost");
 const nasPort = document.querySelector("#nasPort");
 const username = document.querySelector("#username");
 const password = document.querySelector("#password");
 const darkMode = document.querySelector("#darkMode");
 const logoAnimation = document.querySelector("#logoAnimation");
+const showSettingsPortalAnimation = document.querySelector("#showSettingsPortalAnimation");
 const contextMenuEnabled = document.querySelector("#contextMenuEnabled");
+const showContainerModule = document.querySelector("#showContainerModule");
+const rememberNasStatusState = document.querySelector("#rememberNasStatusState");
+const storageDetailsExpandedByDefault = document.querySelector("#storageDetailsExpandedByDefault");
 const refreshInterval = document.querySelector("#refreshInterval");
 const accessSwitchEnabled = document.querySelector("#accessSwitchEnabled");
 const accessMode = document.querySelector("#accessMode");
@@ -23,6 +28,8 @@ const internalPort = document.querySelector("#internalPort");
 const externalPort = document.querySelector("#externalPort");
 const internalHostHint = document.querySelector("#internalHostHint");
 const externalHostHint = document.querySelector("#externalHostHint");
+const testInternalBtn = document.querySelector("#testInternalBtn");
+const testExternalBtn = document.querySelector("#testExternalBtn");
 const accessAddresses = document.querySelector("#accessAddresses");
 const rows = document.querySelector("#serviceRows");
 const addServiceBtn = document.querySelector("#addServiceBtn");
@@ -41,7 +48,11 @@ const themeModeButtons = [...document.querySelectorAll(".switch-tab[data-theme-m
 const popupSizeButtons = [...document.querySelectorAll(".switch-tab[data-popup-size]")];
 const accessModeButtons = [...document.querySelectorAll(".switch-tab[data-access-mode]")];
 const tabActionButtons = [...document.querySelectorAll("[data-tab-action]")];
+const routeModeHelp = document.querySelector("#routeModeHelp");
+const routeModeHelpToggle = document.querySelector("#routeModeHelpToggle");
+const routeModeHelpClose = document.querySelector("#routeModeHelpClose");
 const settingsActions = form.querySelector(".actions");
+const settingsSaveBtn = settingsActions.querySelector('button[type="submit"]');
 const aboutVersion = document.querySelector("#aboutVersion");
 const dockerModal = document.querySelector("#dockerModal");
 const dockerServiceList = document.querySelector("#dockerServiceList");
@@ -53,6 +64,7 @@ const serviceModalForm = document.querySelector("#serviceModalForm");
 const serviceModalRows = document.querySelector("#serviceModalRows");
 const serviceModalClose = document.querySelector("#serviceModalClose");
 const serviceModalCancel = document.querySelector("#serviceModalCancel");
+const serviceTypeButtons = [...document.querySelectorAll("[data-service-type]")];
 const sortServicesModal = document.querySelector("#sortServicesModal");
 const sortServicesGrid = document.querySelector("#sortServicesGrid");
 const sortServicesModalClose = document.querySelector("#sortServicesModalClose");
@@ -96,12 +108,15 @@ const chickenReactionAnimations = [
   "chicken-reaction-jelly"
 ];
 let configCache = null;
+let connectionAddressDirty = false;
 let dockerCandidates = [];
 let dragPreview = null;
 let sortServicesSnapshot = [];
+let serviceModalType = "nas";
 let settingsMessageTimer = null;
 let chickenRainTimer = null;
 let chickenMascotTimer = null;
+const routeModeHelpDismissedKey = "routeModeHelpDismissed";
 
 function showMessage(message, type = "info", duration = 2200) {
   clearTimeout(settingsMessageTimer);
@@ -149,8 +164,77 @@ function setAccessMode(mode) {
   });
 }
 
+function setConnectionProtocol(input, protocol) {
+  const value = protocol === "https" ? "https" : "http";
+  input.value = value;
+  const picker = input.closest(".connection-protocol-picker");
+  const valueLabel = picker?.querySelector("[data-protocol-value]");
+  if (valueLabel) valueLabel.textContent = value;
+  picker?.querySelectorAll("[data-protocol]").forEach((button) => {
+    const active = button.dataset.protocol === value;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+}
+
+function setupConnectionProtocolPicker(input) {
+  const picker = input.closest(".connection-protocol-picker");
+  const trigger = picker?.querySelector(".connection-protocol-trigger");
+  const menu = picker?.querySelector(".connection-protocol-menu");
+  const close = () => {
+    if (!trigger || !menu) return;
+    trigger.setAttribute("aria-expanded", "false");
+    menu.hidden = true;
+  };
+  trigger?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = menu.hidden;
+    menu.hidden = !opening;
+    trigger.setAttribute("aria-expanded", String(opening));
+    if (opening) menu.querySelector(".active")?.focus();
+  });
+  picker?.querySelectorAll("[data-protocol]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (button.dataset.protocol !== input.value) {
+        setConnectionProtocol(input, button.dataset.protocol);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      close();
+      trigger?.focus();
+    });
+  });
+  document.addEventListener("click", close);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !menu?.hidden) {
+      close();
+      trigger?.focus();
+    }
+  });
+  setConnectionProtocol(input, input.value);
+}
+
+function currentNasConnectionUrl() {
+  return composeConnectionUrl(nasProtocol.value, nasHost.value, nasPort.value);
+}
+
+function syncConnectionAddressToAccessSettings() {
+  const normalized = currentNasConnectionUrl();
+  if (!normalized) return;
+  const detected = classifyAccessAddress(normalized);
+  if (detected.type === "internal") {
+    internalHost.value = normalized;
+  } else if (detected.type === "external") {
+    externalHost.value = normalized;
+  }
+  updateAddressHints();
+}
+
 function activateTab(tab) {
-  if (configCache) configCache = collect();
+  if (configCache) {
+    configCache = collect();
+  }
   if (tab === "nav") {
     rows.querySelectorAll(".service-row").forEach(updateRowSource);
   }
@@ -173,6 +257,8 @@ function updateAccessSettingsVisibility() {
   externalHost.disabled = !enabled;
   internalPort.disabled = !enabled;
   externalPort.disabled = !enabled;
+  testInternalBtn.disabled = !enabled;
+  testExternalBtn.disabled = !enabled;
 }
 
 function parseIpv4(value = "") {
@@ -225,45 +311,62 @@ function setAddressHint(kind, text, tone = "muted") {
 }
 
 function updateAddressHints() {
-  const internal = classifyAccessAddress(internalHost.value);
-  const external = classifyAccessAddress(externalHost.value);
-  setAddressHint("internal", internal.label, internal.type === "internal" ? "ok" : internal.type ? "warn" : "muted");
-  setAddressHint("external", external.label, external.type === "external" ? "ok" : external.type ? "warn" : "muted");
-}
-
-function autoPlaceAccessAddress(source) {
-  const sourceInput = source === "internal" ? internalHost : externalHost;
-  const targetInput = source === "internal" ? externalHost : internalHost;
-  const detected = classifyAccessAddress(sourceInput.value);
-  if (!detected.host || detected.type === source) {
-    sourceInput.value = detected.host;
-    updateAddressHints();
+  const internalUrl = normalizeHttpBase(internalHost.value, "", "http");
+  const externalUrl = normalizeHttpBase(externalHost.value, "", "https");
+  if (internalUrl && externalUrl && internalUrl === externalUrl) {
+    const warning = "内外网地址相同，请确认是否使用了分流 DNS";
+    setAddressHint("internal", warning, "warn");
+    setAddressHint("external", warning, "warn");
     return;
   }
-  const targetName = detected.type === "internal" ? "内网地址" : "外网地址";
-  targetInput.value = detected.host;
-  sourceInput.value = "";
-  setAddressHint(source, `已保存到${targetName}`, "muted");
-  setAddressHint(detected.type, detected.label, "ok");
+  setAddressHint("internal", internalHost.value.trim() ? (internalUrl ? "URL 格式有效" : "请输入完整的 HTTP/HTTPS 地址") : "", internalUrl ? "ok" : "warn");
+  if (!externalHost.value.trim()) {
+    setAddressHint("external", "", "muted");
+  } else if (!externalUrl) {
+    setAddressHint("external", "请输入完整的 HTTP/HTTPS 地址", "warn");
+  } else {
+    setAddressHint("external", externalUrl.startsWith("https://") ? "将通过 HTTPS/WSS 安全连接" : "外网使用 HTTP/WS，不建议传输登录信息", externalUrl.startsWith("https://") ? "ok" : "warn");
+  }
 }
 
-function distributedAccessHosts() {
-  const result = { internalHost: "", externalHost: "" };
-  [internalHost.value, externalHost.value].forEach((value) => {
-    const detected = classifyAccessAddress(value);
-    if (detected.type === "internal") result.internalHost = detected.host;
-    if (detected.type === "external") result.externalHost = detected.host;
-  });
-  return result;
+function normalizeAccessInput(kind) {
+  const input = kind === "internal" ? internalHost : externalHost;
+  if (!input.value.trim()) return;
+  const normalized = normalizeHttpBase(input.value, "", kind === "external" ? "https" : "http");
+  if (normalized) input.value = normalized;
+  updateAddressHints();
+}
+
+function accessUrlValues() {
+  const internalUrl = normalizeHttpBase(internalHost.value, "", "http");
+  const externalUrl = normalizeHttpBase(externalHost.value, "", "https");
+  const port = (value) => {
+    try {
+      const parsed = new URL(value);
+      return parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+    } catch {
+      return "";
+    }
+  };
+  return {
+    internalUrl,
+    externalUrl,
+    internalHost: normalizeAccessHost(internalUrl),
+    externalHost: normalizeAccessHost(externalUrl),
+    internalPort: port(internalUrl),
+    externalPort: port(externalUrl)
+  };
 }
 
 function redistributeAccessInputs(seed = "") {
   if (seed && !internalHost.value.trim() && !externalHost.value.trim()) {
-    internalHost.value = seed;
+    const normalized = normalizeConnectionUrl(seed);
+    const detected = classifyAccessAddress(normalized);
+    if (detected.type === "internal") internalHost.value = normalized;
+    if (detected.type === "external") externalHost.value = normalized;
   }
-  const accessHosts = distributedAccessHosts();
-  internalHost.value = accessHosts.internalHost;
-  externalHost.value = accessHosts.externalHost;
+  normalizeAccessInput("internal");
+  normalizeAccessInput("external");
   updateAddressHints();
 }
 
@@ -291,6 +394,7 @@ function isNasUrl(url, config) {
 
 function rowSource(row, config) {
   const url = row.querySelector(".service-url").value.trim();
+  if (row.dataset.source === "docker") return "docker";
   if (!isNasUrl(url, config)) return "";
   return row.dataset.source || "nas";
 }
@@ -468,42 +572,54 @@ function normalizeQbitConfig(value = {}, { includePassword = true } = {}) {
   };
 }
 
-function serviceAccessUrls(url = "", config = {}) {
-  if (!config.accessSwitchEnabled) return { internal: "", external: "" };
-  if (!isNasUrl(url, config)) return { internal: url, external: url };
-  try {
-    const source = new URL(url);
-    const make = (base) => {
-      if (!base) return "";
-      const targetBase = normalizeHttpBase(base);
-      if (!targetBase) return "";
-      const target = new URL(targetBase);
-      source.protocol = target.protocol;
-      source.hostname = target.hostname;
-      return source.toString();
-    };
-    return {
-      internal: make(buildInternalHttpBase(config)),
-      external: make(buildExternalHttpBase(config))
-    };
-  } catch {
-    return { internal: "", external: "" };
-  }
+function serviceAccessUrls(service = {}, config = {}) {
+  const value = typeof service === "string" ? { url: service } : service;
+  const original = normalizeServiceInputUrl(value.internalUrl || value.url);
+  const routedService = ["nas", "docker"].includes(value.source) || isNasUrl(value.url, config);
+  if (!routedService) return { internal: original, external: original };
+  const routeConfig = { ...config, accessSwitchEnabled: true };
+  const internalMode = value.internalRouteMode || value.routeMode || "custom";
+  const externalMode = value.externalRouteMode || (value.externalUrl ? "custom" : "auto");
+  return {
+    internal: internalMode === "auto" && !buildInternalHttpBase(config)
+      ? ""
+      : resolveServiceUrl(value, { ...routeConfig, accessMode: "internal" }),
+    external: externalMode === "auto" && !buildExternalHttpBase(config)
+      ? ""
+      : resolveServiceUrl(value, { ...routeConfig, accessMode: "external" })
+  };
 }
 
 function updateRowSource(row) {
-  const url = row.querySelector(".service-url").value.trim();
+  const url = row.dataset.routeSourceUrl || row.querySelector(".service-url").value.trim();
   const name = row.querySelector(".service-name").value.trim();
   const iconKey = row.querySelector(".service-icon-key")?.value || "";
-  const isNas = isNasUrl(url, configCache);
-  const access = serviceAccessUrls(url, configCache);
+  const isNas = ["nas", "docker"].includes(row.dataset.source) || isNasUrl(url, configCache);
+  const service = collectServiceRow(row);
+  const access = serviceAccessUrls(service, configCache);
   row.querySelector(".service-source").textContent = isNas ? "NAS" : "网站";
-  row.querySelector(".service-access-urls").hidden = !configCache?.accessSwitchEnabled || !isNas;
+  if (row.querySelector(".service-address-stack")) row.querySelector(".service-address-stack").hidden = !isNas;
+  if (row.querySelector(".single-service-address")) row.querySelector(".single-service-address").hidden = isNas;
+  const externalRow = row.querySelector(".external-address-row");
+  if (externalRow) externalRow.hidden = !configCache?.accessSwitchEnabled || !isNas;
+  const internalBadge = row.querySelector(".internal-address-row .service-access-badge");
+  if (internalBadge) {
+    internalBadge.textContent = configCache?.accessSwitchEnabled ? "内" : "默认";
+    internalBadge.classList.toggle("internal", Boolean(configCache?.accessSwitchEnabled));
+    internalBadge.classList.toggle("default", !configCache?.accessSwitchEnabled);
+  }
   row.querySelector(".qbit-settings").hidden = !isQbitService({ name, url, iconKey });
-  row.querySelector(".internal-url").textContent = access.internal || "未设置";
-  row.querySelector(".external-url").textContent = access.external || "未设置";
-  row.querySelector(".internal-url").title = access.internal || "";
-  row.querySelector(".external-url").title = access.external || "";
+  if (isNas && service.internalRouteMode === "auto") {
+    const input = row.querySelector('[data-access-kind="internal"]');
+    const automaticUrl = configCache?.accessSwitchEnabled ? access.internal : service.url;
+    input.value = automaticUrl || "";
+    input.placeholder = automaticUrl ? "" : configCache?.accessSwitchEnabled ? "请先设置内网地址" : "请先设置服务地址";
+  }
+  if (isNas && service.externalRouteMode === "auto") {
+    const input = row.querySelector('[data-access-kind="external"]');
+    input.value = access.external || "";
+    input.placeholder = access.external ? "" : "请先前往系统设置添加外网地址";
+  }
 }
 
 function dragAfterElement(container, y) {
@@ -564,10 +680,28 @@ function serviceRow(service = { name: "", url: "", color: "#2563eb" }, targetRow
   row.className = "service-row";
   row.dataset.source = service.source || (isNasUrl(service.url, configCache) ? "nas" : "");
   row.dataset.iconData = service.iconData || "";
+  row.dataset.dockerServiceId = service.dockerServiceId || "";
+  row.dataset.internalRouteMode = service.internalRouteMode || service.routeMode || (["nas", "docker"].includes(service.source) ? "auto" : "custom");
+  row.dataset.externalRouteMode = service.externalRouteMode || (service.externalUrl ? "custom" : "auto");
+  row.dataset.routeSourceUrl = service.url || service.internalUrl || service.externalUrl || "";
+  row.dataset.internalCustomUrl = service.internalUrl || service.url || "";
+  row.dataset.externalCustomUrl = service.externalUrl || "";
+  row.dataset.servicePort = service.servicePort || "";
   row.dataset.previewFallback = (service.name || "S").slice(0, 1).toUpperCase();
   const qbit = normalizeQbitConfig(service.qbit);
-  const isNas = isNasUrl(service.url, configCache);
-  const access = serviceAccessUrls(service.url, configCache);
+  const isNas = ["nas", "docker"].includes(service.source) || isNasUrl(service.url, configCache);
+  const routedService = {
+    ...service,
+    internalRouteMode: row.dataset.internalRouteMode,
+    externalRouteMode: row.dataset.externalRouteMode
+  };
+  const access = serviceAccessUrls(routedService, configCache);
+  const internalAuto = row.dataset.internalRouteMode === "auto";
+  const externalAuto = row.dataset.externalRouteMode === "auto";
+  const displayedInternalUrl = internalAuto
+    ? configCache?.accessSwitchEnabled ? access.internal : row.dataset.routeSourceUrl
+    : row.dataset.internalCustomUrl;
+  const displayedExternalUrl = externalAuto ? access.external : row.dataset.externalCustomUrl;
   row.innerHTML = `
     <span class="drag-handle" title="拖拽排序" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none">
@@ -585,11 +719,26 @@ function serviceRow(service = { name: "", url: "", color: "#2563eb" }, targetRow
         <input class="service-name" placeholder="服务名称" value="${escapeAttr(service.name)}" />
         <span class="service-source">${row.dataset.source ? "NAS" : "网站"}</span>
       </div>
-      <input class="service-url" placeholder="http://nas:端口" value="${escapeAttr(service.url)}" />
-      <div class="service-access-urls" ${configCache?.accessSwitchEnabled && isNas ? "" : "hidden"}>
-        <span><b>内</b><em class="internal-url" title="${escapeAttr(access.internal || "")}">${escapeAttr(access.internal || "未设置")}</em></span>
-        <span><b>外</b><em class="external-url" title="${escapeAttr(access.external || "")}">${escapeAttr(access.external || "未设置")}</em></span>
-      </div>
+      ${isNas ? `
+      <div class="service-address-stack">
+        <div class="service-address-composite internal-address-row">
+          <button class="service-route-toggle" type="button" data-access-mode-toggle="internal" title="${internalAuto ? "自动路由，点击切换为自定义" : "自定义地址，点击切换为自动路由"}" aria-label="切换内网地址模式" aria-pressed="${internalAuto}">
+            <i class="route-mode-icon ${internalAuto ? "auto" : "custom"}" aria-hidden="true"></i>
+          </button>
+          <input class="service-url service-address-input" data-access-kind="internal" value="${escapeAttr(displayedInternalUrl || "")}" placeholder="${internalAuto ? "请先设置内网地址" : "填写自定义内网 URL"}" ${internalAuto ? "readonly" : ""} />
+          <span class="service-access-badge ${configCache?.accessSwitchEnabled ? "internal" : "default"}">${configCache?.accessSwitchEnabled ? "内" : "默认"}</span>
+        </div>
+        <div class="service-address-composite external-address-row" ${configCache?.accessSwitchEnabled ? "" : "hidden"}>
+          <button class="service-route-toggle" type="button" data-access-mode-toggle="external" title="${externalAuto ? "自动路由，点击切换为自定义" : "自定义地址，点击切换为自动路由"}" aria-label="切换外网地址模式" aria-pressed="${externalAuto}">
+            <i class="route-mode-icon ${externalAuto ? "auto" : "custom"}" aria-hidden="true"></i>
+          </button>
+          <input class="service-external-input service-address-input" data-access-kind="external" value="${escapeAttr(displayedExternalUrl || "")}" placeholder="${externalAuto ? "请先前往系统设置添加外网地址" : "填写自定义外网 URL"}" ${externalAuto ? "readonly" : ""} />
+          <span class="service-access-badge external">外</span>
+        </div>
+      </div>` : `
+      <div class="single-service-address">
+        <input class="service-url" placeholder="网站地址，例如 https://example.com" value="${escapeAttr(service.url || "")}" />
+      </div>`}
       <div class="qbit-settings" ${isQbitService(service) ? "" : "hidden"}>
         <div class="qbit-head">
           <span>
@@ -635,8 +784,38 @@ function serviceRow(service = { name: "", url: "", color: "#2563eb" }, targetRow
   });
   row.querySelector(".icon-preview").addEventListener("click", () => toggleIconPopover(row));
   row.querySelector(".change-icon").addEventListener("click", () => toggleIconPopover(row));
-  row.querySelector(".service-url").addEventListener("input", () => {
+  row.querySelector(".service-url").addEventListener("input", (event) => {
+    if (event.target.dataset.accessKind === "internal") {
+      row.dataset.internalRouteMode = "custom";
+      row.dataset.internalCustomUrl = event.target.value;
+      if (!configCache?.accessSwitchEnabled) row.dataset.routeSourceUrl = event.target.value;
+    } else {
+      row.dataset.routeSourceUrl = event.target.value;
+      row.dataset.internalCustomUrl = event.target.value;
+    }
     updateRowSource(row);
+  });
+  row.querySelector(".service-external-input")?.addEventListener("input", (event) => {
+    row.dataset.externalRouteMode = "custom";
+    row.dataset.externalCustomUrl = event.target.value;
+    updateRowSource(row);
+  });
+  row.querySelectorAll("[data-access-mode-toggle]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const kind = button.dataset.accessModeToggle;
+      const modeKey = kind === "external" ? "externalRouteMode" : "internalRouteMode";
+      const customKey = kind === "external" ? "externalCustomUrl" : "internalCustomUrl";
+      const input = row.querySelector(`[data-access-kind="${kind}"]`);
+      const mode = row.dataset[modeKey] === "auto" ? "custom" : "auto";
+      row.dataset[modeKey] = mode;
+      input.readOnly = mode === "auto";
+      button.setAttribute("aria-pressed", String(mode === "auto"));
+      button.title = mode === "auto" ? "自动路由，点击切换为自定义" : "自定义地址，点击切换为自动路由";
+      button.querySelector(".route-mode-icon").className = `route-mode-icon ${mode}`;
+      if (mode === "custom") input.value = row.dataset[customKey] || "";
+      updateRowSource(row);
+      if (mode === "custom") input.focus();
+    });
   });
   row.querySelector(".service-name").addEventListener("input", () => {
     row.dataset.previewFallback = row.querySelector(".service-name").value.trim().slice(0, 1).toUpperCase() || "S";
@@ -665,7 +844,7 @@ async function testQbitRow(row) {
   button.disabled = true;
   try {
     const client = new QbitClient({
-      baseUrl: service.url,
+      baseUrl: resolveServiceUrl(service, collect()),
       username: service.qbit.username,
       password: service.qbit.password
     });
@@ -747,14 +926,58 @@ function normalizeServiceInputUrl(value = "") {
 }
 
 function openServiceModal() {
+  serviceModalType = "nas";
+  serviceTypeButtons.forEach((button) => {
+    const active = button.dataset.serviceType === serviceModalType;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
   serviceModalRows.innerHTML = "";
-  serviceRow({}, serviceModalRows);
+  serviceRow({
+    source: "nas",
+    routeMode: "custom",
+    internalRouteMode: "custom",
+    externalRouteMode: "auto"
+  }, serviceModalRows);
   serviceModal.hidden = false;
   serviceModalRows.querySelector(".service-name")?.focus();
 }
 
 function closeServiceModal() {
   serviceModal.hidden = true;
+}
+
+function setServiceModalType(type) {
+  const nextType = type === "website" ? "website" : "nas";
+  if (nextType === serviceModalType) return;
+  const currentRow = serviceModalRows.querySelector(".service-row");
+  const current = currentRow ? collectServiceRow(currentRow) : {};
+  serviceModalType = nextType;
+  serviceTypeButtons.forEach((button) => {
+    const active = button.dataset.serviceType === serviceModalType;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  serviceModalRows.innerHTML = "";
+  if (serviceModalType === "nas") {
+    serviceRow({
+      ...current,
+      source: "nas",
+      url: current.url || current.internalUrl || "",
+      internalUrl: current.internalUrl || current.url || "",
+      internalRouteMode: "custom",
+      externalRouteMode: current.externalUrl ? "custom" : "auto"
+    }, serviceModalRows);
+  } else {
+    serviceRow({
+      ...current,
+      source: "",
+      url: current.internalUrl || current.url || "",
+      internalUrl: current.internalUrl || current.url || "",
+      internalRouteMode: "custom",
+      externalRouteMode: "auto"
+    }, serviceModalRows);
+  }
 }
 
 function ensureImageLoads(src) {
@@ -821,24 +1044,35 @@ function safeIconData(value = "") {
 }
 
 function sanitizeServices(services = []) {
-  return (Array.isArray(services) ? services : [])
+  return dedupeServices((Array.isArray(services) ? services : [])
     .map((service) => {
       const qbit = normalizeQbitConfig(service?.qbit, { includePassword: false });
       return {
       name: String(service?.name || "").trim().slice(0, 48),
       url: String(service?.url || "").trim(),
+      internalUrl: normalizeServiceInputUrl(service?.internalUrl || service?.url),
+      externalUrl: normalizeServiceInputUrl(service?.externalUrl),
       iconKey: String(service?.iconKey || "").trim(),
       iconData: safeIconData(service?.iconData),
+      dockerServiceId: String(service?.dockerServiceId || "").trim(),
+      routeMode: service?.routeMode === "auto" ? "auto" : "custom",
+      internalRouteMode: ["auto", "custom"].includes(service?.internalRouteMode)
+        ? service.internalRouteMode
+        : service?.routeMode === "auto" ? "auto" : "custom",
+      externalRouteMode: ["auto", "custom"].includes(service?.externalRouteMode)
+        ? service.externalRouteMode
+        : service?.externalUrl ? "custom" : "auto",
+      servicePort: String(service?.servicePort || "").trim(),
       source: ["nas", "docker"].includes(service?.source) ? service.source : "",
       ...(qbit.enabled ? { qbit } : {})
     };
     })
-    .filter((service) => service.name && service.url);
+    .filter((service) => service.name && service.url));
 }
 
 function backupConfig(config) {
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     config: {
       nasHost: normalizeAccessHost(config.nasHost),
@@ -848,10 +1082,17 @@ function backupConfig(config) {
       darkMode: resolveThemeMode(config.themeMode, config.darkMode) === "dark",
       popupSize: config.popupSize === "large" ? "large" : "small",
       logoAnimation: config.logoAnimation !== false,
+      showSettingsPortalAnimation: config.showSettingsPortalAnimation !== false,
       contextMenuEnabled: config.contextMenuEnabled !== false,
+      showContainerModule: config.showContainerModule !== false,
+      rememberNasStatusState: config.rememberNasStatusState === true,
+      storageDetailsExpandedByDefault: config.storageDetailsExpandedByDefault === true,
       refreshInterval: Number(config.refreshInterval) || 5,
       accessSwitchEnabled: Boolean(config.accessSwitchEnabled),
       accessMode: config.accessMode === "external" ? "external" : "internal",
+      nasUrl: normalizeConnectionUrl(config.nasUrl || buildHttpBase(config)),
+      internalUrl: normalizeHttpBase(config.internalUrl || buildInternalHttpBase(config)),
+      externalUrl: normalizeHttpBase(config.externalUrl || buildExternalHttpBase(config), "", "https"),
       internalHost: normalizeAccessHost(config.internalHost),
       internalPort: String(config.internalPort || "").trim(),
       externalHost: normalizeAccessHost(config.externalHost),
@@ -865,8 +1106,7 @@ function backupConfig(config) {
 }
 
 function sameConnection(a = {}, b = {}) {
-  return normalizeAccessHost(a.nasHost) === normalizeAccessHost(b.nasHost)
-    && String(a.nasPort || "5666").trim() === String(b.nasPort || "5666").trim();
+  return buildEndpoint(a) === buildEndpoint(b);
 }
 
 function configFromBackup(payload, currentConfig = {}) {
@@ -874,6 +1114,7 @@ function configFromBackup(payload, currentConfig = {}) {
   if (!source || typeof source !== "object") throw new Error("配置文件格式不正确");
   const themeMode = normalizeThemeMode(source.themeMode, source.darkMode);
   const importedConnection = {
+    nasUrl: normalizeConnectionUrl(source.nasUrl || legacyImportedUrl(source.nasHost, source.nasPort)),
     nasHost: normalizeAccessHost(source.nasHost),
     nasPort: String(source.nasPort || "5666").trim()
   };
@@ -887,28 +1128,42 @@ function configFromBackup(payload, currentConfig = {}) {
     fnosAuthSession: keepLogin ? currentConfig.fnosAuthSession || null : null,
     isLoggedIn: keepLogin ? Boolean(currentConfig.isLoggedIn) : false,
     onboardingComplete: keepLogin ? Boolean(currentConfig.onboardingComplete) : false,
+    hasCompletedNavigationSetup: keepLogin ? Boolean(currentConfig.hasCompletedNavigationSetup) : false,
     endpoint: "",
     nasHost: importedConnection.nasHost,
     nasPort: importedConnection.nasPort,
+    nasUrl: importedConnection.nasUrl,
     displayName: String(source.displayName || "").trim(),
     themeMode,
     darkMode: resolveThemeMode(themeMode) === "dark",
     popupSize: source.popupSize === "large" ? "large" : "small",
     logoAnimation: source.logoAnimation !== false,
+    showSettingsPortalAnimation: source.showSettingsPortalAnimation !== false,
     contextMenuEnabled: source.contextMenuEnabled !== false,
+    showContainerModule: source.showContainerModule !== false,
+    rememberNasStatusState: source.rememberNasStatusState !== false,
+    nasStatusExpanded: false,
+    storageDetailsExpandedByDefault: source.storageDetailsExpandedByDefault === true,
     refreshInterval: Number(source.refreshInterval) || 5,
     accessSwitchEnabled: Boolean(source.accessSwitchEnabled),
     accessMode: source.accessMode === "external" ? "external" : "internal",
+    internalUrl: normalizeHttpBase(source.internalUrl || legacyImportedUrl(source.internalHost, source.internalPort), "", "http"),
     internalHost: normalizeAccessHost(source.internalHost),
     internalPort: String(source.internalPort || "").trim(),
     externalHost: normalizeAccessHost(source.externalHost),
     externalPort: String(source.externalPort || "").trim(),
+    externalUrl: normalizeHttpBase(source.externalUrl || legacyImportedUrl(source.externalHost, source.externalPort), "", source.externalUrl ? "https" : "http"),
     services: sanitizeServices(source.services),
     dockerServices: [],
     ignoredServiceOrigins: Array.isArray(source.ignoredServiceOrigins)
       ? source.ignoredServiceOrigins.map((item) => String(item || "").trim()).filter(Boolean)
       : []
   };
+}
+
+function legacyImportedUrl(host = "", port = "") {
+  const normalizedHost = normalizeAccessHost(host);
+  return normalizedHost ? `http://${normalizedHost}${port ? `:${String(port).trim()}` : ""}` : "";
 }
 
 function downloadJson(filename, payload) {
@@ -922,30 +1177,39 @@ function downloadJson(filename, payload) {
 }
 
 function collect() {
-  const accessHosts = distributedAccessHosts();
+  const accessUrls = accessUrlValues();
+  const mainUrl = currentNasConnectionUrl();
+  const mainEndpoint = mainUrl ? new URL(mainUrl) : null;
   const themeMode = themeModeButtons.find((button) => button.classList.contains("active"))?.dataset.themeMode || "light";
   return {
     ...configCache,
     displayName: displayName.value.trim(),
-    nasHost: nasHost.value.trim(),
-    nasPort: nasPort.value.trim() || "5666",
+    nasUrl: mainUrl,
+    nasHost: mainEndpoint?.hostname || normalizeAccessHost(nasHost.value),
+    nasPort: mainEndpoint?.port || (mainEndpoint?.protocol === "https:" ? "443" : mainEndpoint ? "80" : "5666"),
     username: username.value.trim(),
     password: password.value,
     darkMode: resolveThemeMode(themeMode) === "dark",
     themeMode,
     popupSize: popupSizeButtons.find((button) => button.classList.contains("active"))?.dataset.popupSize || "small",
     logoAnimation: logoAnimation.checked,
+    showSettingsPortalAnimation: showSettingsPortalAnimation.checked,
     contextMenuEnabled: contextMenuEnabled.checked,
+    showContainerModule: showContainerModule.checked,
+    rememberNasStatusState: rememberNasStatusState.checked,
+    storageDetailsExpandedByDefault: storageDetailsExpandedByDefault.checked,
     refreshInterval: Number(refreshInterval.value) || 5,
     accessSwitchEnabled: accessSwitchEnabled.checked,
     accessMode: accessMode.value,
-    internalHost: accessHosts.internalHost,
-    internalPort: internalPort.value.trim(),
-    externalHost: accessHosts.externalHost,
-    externalPort: externalPort.value.trim(),
-    services: [...rows.querySelectorAll(".service-row")]
+    internalUrl: accessUrls.internalUrl,
+    internalHost: accessUrls.internalHost,
+    internalPort: accessUrls.internalPort,
+    externalUrl: accessUrls.externalUrl,
+    externalHost: accessUrls.externalHost,
+    externalPort: accessUrls.externalPort,
+    services: dedupeServices([...rows.querySelectorAll(".service-row")]
       .map(collectServiceRow)
-      .filter((item) => item.name && item.url),
+      .filter((item) => item.name && item.url)),
     dockerServices: []
   };
 }
@@ -972,6 +1236,68 @@ async function authenticateFnosClient(client, config) {
   }
 }
 
+async function verifyChangedCredentials(config) {
+  if (!config.username || !config.password) {
+    throw new Error("请输入用户名和密码");
+  }
+  const candidate = clearFnosAuthSession(config);
+  const client = new FnosClient(candidate);
+  try {
+    await client.connect();
+    try {
+      await client.authenticate(null);
+    } catch (error) {
+      if (error instanceof TwoFactorRequiredError) {
+        return {
+          config: { ...candidate, isLoggedIn: false },
+          requiresTwoFactor: true
+        };
+      }
+      throw error;
+    }
+    return {
+      config: {
+        ...candidate,
+        fnosAuthSession: client.getAuthSession(),
+        isLoggedIn: true
+      },
+      requiresTwoFactor: false
+    };
+  } finally {
+    client.close();
+  }
+}
+
+async function testAccessConnection(mode) {
+  normalizeAccessInput(mode);
+  const nextConfig = authenticationConfig({
+    ...collect(),
+    accessSwitchEnabled: true,
+    accessMode: mode
+  });
+  const targetUrl = mode === "external" ? nextConfig.externalUrl : nextConfig.internalUrl;
+  const button = mode === "external" ? testExternalBtn : testInternalBtn;
+  const hint = mode === "external" ? externalHostHint : internalHostHint;
+  if (!targetUrl) {
+    setAddressHint(mode, `请先填写${mode === "external" ? "外" : "内"}网完整 URL`, "warn");
+    return;
+  }
+  button.disabled = true;
+  hint.textContent = "正在测试连接";
+  hint.dataset.tone = "muted";
+  const client = new FnosClient(nextConfig);
+  try {
+    await authenticateFnosClient(client, nextConfig);
+    await client.getDashboard();
+    setAddressHint(mode, `${targetUrl.startsWith("https://") ? "HTTPS/WSS" : "HTTP/WS"} 连接正常`, "ok");
+  } catch (error) {
+    setAddressHint(mode, error.message || "连接失败", "warn");
+  } finally {
+    client.close();
+    button.disabled = false;
+  }
+}
+
 function collectServiceRow(row) {
   const qbit = normalizeQbitConfig({
     enabled: row.querySelector(".qbit-enabled")?.checked,
@@ -982,9 +1308,20 @@ function collectServiceRow(row) {
   });
   const service = {
     name: row.querySelector(".service-name").value.trim(),
-    url: row.querySelector(".service-url").value.trim(),
+    url: (
+      !configCache?.accessSwitchEnabled && row.dataset.internalRouteMode === "custom"
+        ? row.dataset.internalCustomUrl
+        : row.dataset.routeSourceUrl || row.querySelector(".service-url").value
+    ).trim(),
+    internalUrl: (row.dataset.internalCustomUrl || "").trim(),
+    externalUrl: (row.dataset.externalCustomUrl || "").trim(),
     iconKey: row.querySelector(".service-icon-key").value,
     iconData: row.dataset.iconData || "",
+    dockerServiceId: row.dataset.dockerServiceId || "",
+    routeMode: row.dataset.internalRouteMode || "custom",
+    internalRouteMode: row.dataset.internalRouteMode || "custom",
+    externalRouteMode: row.dataset.externalRouteMode || "auto",
+    servicePort: row.dataset.servicePort || "",
     source: rowSource(row, configCache)
   };
   if (qbit.enabled) service.qbit = qbit;
@@ -1013,6 +1350,11 @@ function dockerServicesFromContainers(containers, config) {
         url: `${base}:${port}`,
         color: "#0f766e",
         iconKey: serviceIconKey(name, container.Image) || "docker",
+        dockerServiceId: `${name.trim().toLowerCase()}:${port}`,
+        routeMode: "auto",
+        internalRouteMode: "auto",
+        externalRouteMode: "auto",
+        servicePort: String(port),
         source: "docker"
       };
     });
@@ -1048,7 +1390,7 @@ function renderDockerCandidates(candidates, existingKeys) {
     return;
   }
   candidates.forEach((service, index) => {
-    const exists = existingKeys.has(serviceKey(service.url));
+    const exists = serviceIdentityKeys(service).some((key) => existingKeys.has(key));
     const iconMarkup = service.iconData
       ? `<img src="${escapeAttr(service.iconData)}" alt="" />`
       : iconVisualMarkup(iconByKey(service.iconKey), service.name.slice(0, 1).toUpperCase());
@@ -1070,28 +1412,36 @@ function renderDockerCandidates(candidates, existingKeys) {
 function applyConfigToForm(config) {
   configCache = config;
   displayName.value = config.displayName || "";
-  nasHost.value = config.nasHost;
-  nasPort.value = config.nasPort || "5666";
+  const connection = splitConnectionUrl(config.nasUrl || buildHttpBase(config));
+  setConnectionProtocol(nasProtocol, connection.protocol);
+  nasHost.value = connection.host;
+  nasPort.value = connection.port;
   username.value = config.username;
   password.value = config.password;
   setThemeMode(config.themeMode || (config.darkMode ? "dark" : "light"));
   setPopupSize(config.popupSize || "small");
   logoAnimation.checked = config.logoAnimation !== false;
+  showSettingsPortalAnimation.checked = config.showSettingsPortalAnimation !== false;
+  document.body.classList.toggle("settings-portal-disabled", config.showSettingsPortalAnimation === false);
   contextMenuEnabled.checked = config.contextMenuEnabled !== false;
+  showContainerModule.checked = config.showContainerModule !== false;
+  rememberNasStatusState.checked = config.rememberNasStatusState === true;
+  storageDetailsExpandedByDefault.checked = config.storageDetailsExpandedByDefault === true;
   refreshInterval.value = String(config.refreshInterval || 5);
   accessSwitchEnabled.checked = Boolean(config.accessSwitchEnabled);
   setAccessMode(config.accessMode || "internal");
-  internalHost.value = config.internalHost || "";
-  externalHost.value = config.externalHost || "";
-  internalPort.value = config.internalPort || config.nasPort || "5666";
-  externalPort.value = config.externalPort || config.nasPort || "5666";
+  internalHost.value = config.internalUrl || buildInternalHttpBase(config) || "";
+  externalHost.value = config.externalUrl || buildExternalHttpBase(config) || "";
+  internalPort.value = "";
+  externalPort.value = "";
   updateAccessSettingsVisibility();
-  redistributeAccessInputs(config.nasHost || "");
+  redistributeAccessInputs(composeConnectionUrl(connection.protocol, connection.host, connection.port));
   activateTab("account");
   rows.innerHTML = "";
-  const services = config.services?.length ? config.services : defaultServices;
+  const services = Array.isArray(config.services) ? config.services : defaultServices;
   services.forEach((service) => serviceRow(service));
   renderEmptyServices();
+  connectionAddressDirty = false;
 }
 
 function mergeExternalServices(services = []) {
@@ -1106,9 +1456,19 @@ function mergeExternalServices(services = []) {
   showMessage(`已同步新增的 ${addedServices.length} 个导航`, "success");
 }
 
+function setRouteModeHelpVisible(visible) {
+  routeModeHelp.hidden = !visible;
+  routeModeHelpToggle.setAttribute("aria-expanded", String(visible));
+}
+
 async function init() {
   aboutVersion.textContent = `v${chrome.runtime.getManifest().version}`;
-  applyConfigToForm(await loadConfig());
+  const [config, helpPreference] = await Promise.all([
+    loadConfig(),
+    chrome.storage.local.get(routeModeHelpDismissedKey)
+  ]);
+  applyConfigToForm(config);
+  setRouteModeHelpVisible(helpPreference[routeModeHelpDismissedKey] !== true);
 }
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -1130,17 +1490,34 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (connectionAddressDirty) {
+    syncConnectionAddressToAccessSettings();
+  }
   redistributeAccessInputs();
   const previousConfig = configCache;
-  configCache = collect();
-  if (!sameAuthenticationInput(configCache, previousConfig)) {
-    configCache = clearFnosAuthSession(configCache);
+  let nextConfig = collect();
+  let requiresTwoFactor = false;
+  if (!sameAuthenticationInput(nextConfig, previousConfig)) {
+    settingsSaveBtn.disabled = true;
+    showMessage("正在验证新的账号密码", "info", 0);
+    try {
+      const verification = await verifyChangedCredentials(nextConfig);
+      nextConfig = verification.config;
+      requiresTwoFactor = verification.requiresTwoFactor;
+    } catch (error) {
+      showMessage(`账号密码未保存：${error.message || "验证失败"}`, "error", 3500);
+      return;
+    } finally {
+      settingsSaveBtn.disabled = false;
+    }
   }
-  internalHost.value = configCache.internalHost;
-  externalHost.value = configCache.externalHost;
+  configCache = nextConfig;
+  internalHost.value = configCache.internalUrl;
+  externalHost.value = configCache.externalUrl;
   updateAddressHints();
   await saveConfig(configCache);
-  showMessage("设置已保存", "success");
+  connectionAddressDirty = false;
+  showMessage(requiresTwoFactor ? "账号密码已验证，请在登录页完成两步验证" : "设置已保存", "success", requiresTwoFactor ? 3500 : 2200);
 });
 
 addServiceBtn.addEventListener("click", openServiceModal);
@@ -1175,11 +1552,14 @@ serviceModalForm.addEventListener("submit", (event) => {
     showMessage("请填写服务名称和有效的访问地址", "error");
     return;
   }
-  service.source = isNasUrl(service.url, configCache) ? "nas" : "";
+  service.source = serviceModalType === "nas" ? "nas" : "";
   serviceRow(service);
   configCache = collect();
   closeServiceModal();
   showMessage("已添加导航，请点击保存", "success");
+});
+serviceTypeButtons.forEach((button) => {
+  button.addEventListener("click", () => setServiceModalType(button.dataset.serviceType));
 });
 serviceModalClose.addEventListener("click", closeServiceModal);
 serviceModalCancel.addEventListener("click", closeServiceModal);
@@ -1218,6 +1598,18 @@ document.addEventListener("keydown", (event) => {
 popupSizeButtons.forEach((button) => {
   button.addEventListener("click", () => setPopupSize(button.dataset.popupSize));
 });
+showSettingsPortalAnimation.addEventListener("change", () => {
+  document.body.classList.toggle("settings-portal-disabled", !showSettingsPortalAnimation.checked);
+});
+[nasProtocol, nasHost, nasPort].forEach((input) => {
+  input.addEventListener("input", () => {
+    connectionAddressDirty = true;
+  });
+  input.addEventListener("change", () => {
+    connectionAddressDirty = true;
+  });
+});
+setupConnectionProtocolPicker(nasProtocol);
 accessModeButtons.forEach((button) => {
   button.addEventListener("click", () => {
     setAccessMode(button.dataset.accessMode);
@@ -1225,21 +1617,30 @@ accessModeButtons.forEach((button) => {
     rows.querySelectorAll(".service-row").forEach(updateRowSource);
   });
 });
+testInternalBtn.addEventListener("click", () => testAccessConnection("internal"));
+testExternalBtn.addEventListener("click", () => testAccessConnection("external"));
 accessSwitchEnabled.addEventListener("change", () => {
   updateAccessSettingsVisibility();
   if (accessSwitchEnabled.checked) {
-    redistributeAccessInputs(nasHost.value || configCache?.nasHost || "");
+    redistributeAccessInputs(currentNasConnectionUrl() || configCache?.nasUrl || "");
   }
   configCache = collect();
   rows.querySelectorAll(".service-row").forEach(updateRowSource);
 });
 [["internal", internalHost], ["external", externalHost]].forEach(([kind, input]) => {
   input.addEventListener("input", updateAddressHints);
-  input.addEventListener("change", () => autoPlaceAccessAddress(kind));
-  input.addEventListener("blur", () => autoPlaceAccessAddress(kind));
+  input.addEventListener("change", () => normalizeAccessInput(kind));
+  input.addEventListener("blur", () => normalizeAccessInput(kind));
 });
 tabButtons.forEach((button) => {
   button.addEventListener("click", () => activateTab(button.dataset.tab));
+});
+routeModeHelpToggle.addEventListener("click", () => {
+  setRouteModeHelpVisible(true);
+});
+routeModeHelpClose.addEventListener("click", async () => {
+  setRouteModeHelpVisible(false);
+  await chrome.storage.local.set({ [routeModeHelpDismissedKey]: true });
 });
 exportConfigBtn.addEventListener("click", () => {
   const current = backupConfig(collect());
@@ -1296,10 +1697,10 @@ loadDockerBtn.addEventListener("click", async () => {
   try {
     await authenticateFnosClient(client, nextConfig);
     const result = await client.getDockerContainers();
-    const existingKeys = new Set(collect().services.map((service) => serviceKey(service.url)));
+    const existingKeys = new Set(collect().services.flatMap(serviceIdentityKeys));
     showMessage("正在获取服务图标", "info", 0);
     dockerCandidates = await withDockerServiceIcons(dockerServicesFromContainers(result.rsp || [], nextConfig));
-    dockerCandidates.sort((a, b) => Number(existingKeys.has(serviceKey(a.url))) - Number(existingKeys.has(serviceKey(b.url))));
+    dockerCandidates.sort((a, b) => Number(serviceIdentityKeys(a).some((key) => existingKeys.has(key))) - Number(serviceIdentityKeys(b).some((key) => existingKeys.has(key))));
     renderDockerCandidates(dockerCandidates, existingKeys);
     openDockerModal();
     showMessage(`读取到 ${dockerCandidates.length} 个 Docker 入口`, "success");
@@ -1315,11 +1716,11 @@ dockerModal.addEventListener("click", (event) => {
   if (event.target === dockerModal) closeDockerModal();
 });
 dockerConfirmBtn.addEventListener("click", () => {
-  const existingKeys = new Set(collect().services.map((service) => serviceKey(service.url)));
+  const existingKeys = new Set(collect().services.flatMap(serviceIdentityKeys));
   const selected = [...dockerServiceList.querySelectorAll("input[type='checkbox']:checked:not(:disabled)")]
     .map((input) => dockerCandidates[Number(input.value)])
     .filter(Boolean)
-    .filter((service) => !existingKeys.has(serviceKey(service.url)));
+    .filter((service) => !serviceIdentityKeys(service).some((key) => existingKeys.has(key)));
   selected.forEach((service) => serviceRow(service));
   configCache = { ...collect(), dockerServices: [] };
   showMessage(`已添加 ${selected.length} 个 Docker 入口`, "success");
@@ -1331,8 +1732,7 @@ logoutBtn.addEventListener("click", async () => {
     ...collect(),
     password: "",
     fnosAuthSession: null,
-    isLoggedIn: false,
-    onboardingComplete: false
+    isLoggedIn: false
   };
   password.value = "";
   await saveConfig(configCache);
@@ -1343,9 +1743,11 @@ resetBtn.addEventListener("click", async () => {
   const confirmed = window.confirm("确认重置插件吗？账号、个人导航、忽略列表、主题和所有设置都会被清空，此操作不可恢复。");
   if (!confirmed) return;
   await chrome.storage.local.clear();
+  setRouteModeHelpVisible(true);
   configCache = { ...defaultConfig, services: [] };
   rows.innerHTML = "";
   displayName.value = "";
+  setConnectionProtocol(nasProtocol, "http");
   nasHost.value = "";
   nasPort.value = defaultConfig.nasPort;
   username.value = "";
@@ -1353,7 +1755,12 @@ resetBtn.addEventListener("click", async () => {
   setThemeMode("light");
   setPopupSize(defaultConfig.popupSize);
   logoAnimation.checked = defaultConfig.logoAnimation;
+  showSettingsPortalAnimation.checked = defaultConfig.showSettingsPortalAnimation;
+  document.body.classList.remove("settings-portal-disabled");
   contextMenuEnabled.checked = defaultConfig.contextMenuEnabled;
+  showContainerModule.checked = defaultConfig.showContainerModule;
+  rememberNasStatusState.checked = defaultConfig.rememberNasStatusState;
+  storageDetailsExpandedByDefault.checked = defaultConfig.storageDetailsExpandedByDefault;
   refreshInterval.value = String(defaultConfig.refreshInterval);
   accessSwitchEnabled.checked = false;
   setAccessMode(defaultConfig.accessMode);

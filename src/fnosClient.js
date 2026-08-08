@@ -50,7 +50,34 @@ function normalizeEndpoint(endpoint) {
   if (trimmed.startsWith("https://")) {
     return [`wss://${trimmed.slice(8)}/websocket?type=main`];
   }
-  return [`ws://${trimmed}/websocket?type=main`];
+  // fnOS commonly uses plain WS on the LAN, while FRP and other HTTPS
+  // reverse proxies expose a public domain through WSS. Prefer WSS for a
+  // domain to avoid a needless timeout, but keep the other transport as a
+  // fallback so local domains and unusual proxy setups still work.
+  let hostname = "";
+  try {
+    hostname = new URL(`http://${trimmed}`).hostname.toLowerCase();
+  } catch {
+    // Keep the LAN-friendly WS-first order when the endpoint is malformed.
+  }
+  const looksLikePublicDomain = /[a-z]/i.test(hostname)
+    && hostname.includes(".")
+    && !hostname.endsWith(".local");
+  const protocols = looksLikePublicDomain ? ["wss", "ws"] : ["ws", "wss"];
+  return protocols.map((protocol) => `${protocol}://${trimmed}/websocket?type=main`);
+}
+
+function endpointAuthority(endpoint = "") {
+  const trimmed = String(endpoint).trim().replace(/\s*:\s*/g, ":").replace(/\/+$/, "");
+  if (!trimmed) return "";
+  const httpValue = trimmed.replace(/^ws:/i, "http:").replace(/^wss:/i, "https:");
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(httpValue) ? httpValue : `http://${httpValue}`);
+    const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+    return `${parsed.hostname.toLowerCase()}:${port}`;
+  } catch {
+    return trimmed.toLowerCase();
+  }
 }
 
 function timeout(ms, label) {
@@ -71,6 +98,13 @@ export class TwoFactorRequiredError extends Error {
     super("需要两步验证，请在插件弹窗输入 6 位验证码");
     this.name = "TwoFactorRequiredError";
     this.challenge = challenge;
+  }
+}
+
+export class FnosAuthenticationError extends Error {
+  constructor(message = "用户名或密码错误") {
+    super(message);
+    this.name = "FnosAuthenticationError";
   }
 }
 
@@ -136,7 +170,13 @@ export class FnosClient {
     await Promise.race([
       new Promise((resolve, reject) => {
         this.ws.addEventListener("open", resolve, { once: true });
-        this.ws.addEventListener("error", () => reject(new Error(`WebSocket 连接失败：${url}`)), { once: true });
+        this.ws.addEventListener("error", () => {
+          const secure = url.startsWith("wss://");
+          const guidance = secure
+            ? "请检查 HTTPS 证书、端口及反代的 WebSocket 转发"
+            : "请检查 NAS 地址、端口及局域网连通性";
+          reject(new Error(`${secure ? "WSS" : "WS"} 连接失败：${url}；${guidance}`));
+        }, { once: true });
       }),
       timeout(5000, "连接")
     ]);
@@ -184,7 +224,7 @@ export class FnosClient {
       throw new TwoFactorRequiredError(response);
     }
     if (!response?.secret) {
-      throw new Error(response?.msg || response?.errmsg || "登录失败");
+      throw new FnosAuthenticationError(response?.msg || response?.errmsg || "用户名或密码错误");
     }
     this.completeAuthentication(response);
     this.updateAuthTokens(response);
@@ -205,7 +245,7 @@ export class FnosClient {
 
   canRestoreAuthSession(authSession) {
     if (!authSession?.token || !authSession?.secret) return false;
-    return authSession.endpoint === this.endpoint
+    return endpointAuthority(authSession.endpoint) === endpointAuthority(this.endpoint)
       && authSession.username === this.username
       && authSession.deviceId === this.deviceId;
   }
@@ -319,6 +359,45 @@ export class FnosClient {
       gpu: gpu.status === "fulfilled" ? gpu.value : null,
       uptime: uptime.status === "fulfilled" ? uptime.value : null,
       dockerStats: dockerStats.status === "fulfilled" ? dockerStats.value : null
+    };
+  }
+
+  async getStorageDetails() {
+    const [storageGeneral, diskList] = await Promise.allSettled([
+      this.request("stor.general", {}),
+      this.request("stor.listDisk", {})
+    ]);
+    const diskListValue = diskList.status === "fulfilled" ? diskList.value : null;
+    const diskItems = diskListValue?.disk
+      || diskListValue?.disks
+      || diskListValue?.array
+      || diskListValue?.data?.disk
+      || diskListValue?.data?.disks
+      || diskListValue?.data?.array
+      || diskListValue?.rsp?.disk
+      || diskListValue?.rsp?.disks
+      || diskListValue?.rsp?.array
+      || diskListValue?.rsp
+      || [];
+    const diskNames = (Array.isArray(diskItems) ? diskItems : [])
+      .map((item) => String(item?.name || item?.disk || item?.device || "").trim())
+      .filter(Boolean);
+    // fnOS derives the visible health state from each disk's detailed SMART
+    // result. The top-level smart_status.passed flag alone can still be true
+    // when critical attributes (for example reallocated sectors) need a warning.
+    const diskSmart = await Promise.all([...new Set(diskNames)].map(async (disk) => {
+      try {
+        // Match the official UI and never wake a sleeping disk for the popup.
+        const response = await this.request("stor.diskSmart", { disk, wakeup: false });
+        return { disk, response };
+      } catch {
+        return { disk, response: null };
+      }
+    }));
+    return {
+      storageGeneral: storageGeneral.status === "fulfilled" ? storageGeneral.value : null,
+      diskList: diskListValue,
+      diskSmart
     };
   }
 
