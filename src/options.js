@@ -1,4 +1,4 @@
-import { buildEndpoint, buildHttpBase, buildInternalHttpBase, buildExternalHttpBase, clearFnosAuthSession, composeConnectionUrl, dedupeServices, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeConnectionUrl, normalizeHttpBase, normalizeThemeMode, resolveServiceUrl, resolveThemeMode, saveConfig, saveFnosAuthSession, serviceIdentityKeys, splitConnectionUrl } from "./config.js";
+import { buildEndpoint, buildHttpBase, buildInternalHttpBase, buildExternalHttpBase, clearFnosAuthSession, composeConnectionUrl, dedupeServices, defaultConfig, defaultServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeConnectionUrl, normalizeHttpBase, normalizeThemeMode, resolveServiceUrl, resolveThemeMode, saveConfig, saveFnosAuthSession, buildSyncConfig, getSyncUsage, syncConfigToCloud, clearSyncedConfig, loadSyncedConfig, mergeSyncedConfig, serviceIdentityKeys, splitConnectionUrl } from "./config.js";
 import { FnosClient, TwoFactorRequiredError } from "./fnosClient.js";
 import { iconByKey, iconPickerMarkup, iconVisualMarkup, serviceIconKey, setupIconPicker } from "./icons.js";
 import { QbitClient } from "./qbitClient.js";
@@ -16,6 +16,12 @@ const logoAnimation = document.querySelector("#logoAnimation");
 const showSettingsPortalAnimation = document.querySelector("#showSettingsPortalAnimation");
 const contextMenuEnabled = document.querySelector("#contextMenuEnabled");
 const showContainerModule = document.querySelector("#showContainerModule");
+const syncEnabled = document.querySelector("#syncEnabled");
+const syncPullBtn = document.querySelector("#syncPullBtn");
+const syncPushBtn = document.querySelector("#syncPushBtn");
+const syncClearBtn = document.querySelector("#syncClearBtn");
+const syncUsageFill = document.querySelector("#syncUsageFill");
+const syncUsageUsed = document.querySelector("#syncUsageUsed");
 const rememberNasStatusState = document.querySelector("#rememberNasStatusState");
 const storageDetailsExpandedByDefault = document.querySelector("#storageDetailsExpandedByDefault");
 const refreshInterval = document.querySelector("#refreshInterval");
@@ -108,6 +114,7 @@ const chickenReactionAnimations = [
   "chicken-reaction-jelly"
 ];
 let configCache = null;
+let lastUploadedSyncedAt = 0;
 let connectionAddressDirty = false;
 let dockerCandidates = [];
 let dragPreview = null;
@@ -861,17 +868,29 @@ async function testQbitRow(row) {
 
 function renderIconPopover(row) {
   const popover = row.querySelector(".icon-popover");
+  const iconUrlValue = iconUrlPrefill(row);
   popover.innerHTML = `
     <div class="icon-popover-head">
       <div class="icon-current">${row.querySelector(".icon-preview").innerHTML}</div>
       <button type="button" class="upload-image">上传图片</button>
       <button type="button" class="fetch-favicon">获取服务图标</button>
     </div>
+    <div class="icon-url-row">
+      <input class="icon-url-input" type="url" placeholder="图标 URL，如 https://example.com/logo.png" value="${escapeAttr(iconUrlValue)}" />
+      <button type="button" class="icon-url-apply">应用</button>
+    </div>
     ${iconPickerMarkup(row.dataset.previewFallback || "S")}
   `;
   setupIconPicker(popover);
   popover.querySelector(".upload-image").addEventListener("click", () => row.querySelector(".service-icon-file").click());
   popover.querySelector(".fetch-favicon").addEventListener("click", () => fetchServiceIcon(row));
+  popover.querySelector(".icon-url-apply").addEventListener("click", () => applyIconUrl(row));
+  popover.querySelector(".icon-url-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      applyIconUrl(row);
+    }
+  });
   popover.querySelectorAll(".icon-choice").forEach((button) => {
     button.addEventListener("click", () => {
       row.querySelector(".service-icon-key").value = button.dataset.iconKey;
@@ -898,6 +917,32 @@ async function fetchServiceIcon(row) {
     renderIconPopover(row);
   } catch {
     button.textContent = "获取失败";
+    setTimeout(() => {
+      button.textContent = originalText;
+    }, 1200);
+  }
+}
+
+function iconUrlPrefill(row) {
+  const iconData = row.dataset.iconData || "";
+  return /^https?:\/\//i.test(iconData) ? iconData : "";
+}
+
+async function applyIconUrl(row) {
+  const input = row.querySelector(".icon-url-input");
+  const button = row.querySelector(".icon-url-apply");
+  const url = String(input?.value || "").trim();
+  if (!url) return;
+  const originalText = button.textContent;
+  button.textContent = "加载中";
+  try {
+    await ensureImageLoads(url);
+    row.dataset.iconData = url;
+    row.querySelector(".service-icon-key").value = "";
+    updateRowIconPreview(row);
+    renderIconPopover(row);
+  } catch {
+    button.textContent = "加载失败";
     setTimeout(() => {
       button.textContent = originalText;
     }, 1200);
@@ -1085,6 +1130,7 @@ function backupConfig(config) {
       showSettingsPortalAnimation: config.showSettingsPortalAnimation !== false,
       contextMenuEnabled: config.contextMenuEnabled !== false,
       showContainerModule: config.showContainerModule !== false,
+      syncEnabled: config.syncEnabled === true,
       rememberNasStatusState: config.rememberNasStatusState === true,
       storageDetailsExpandedByDefault: config.storageDetailsExpandedByDefault === true,
       refreshInterval: Number(config.refreshInterval) || 5,
@@ -1141,6 +1187,7 @@ function configFromBackup(payload, currentConfig = {}) {
     showSettingsPortalAnimation: source.showSettingsPortalAnimation !== false,
     contextMenuEnabled: source.contextMenuEnabled !== false,
     showContainerModule: source.showContainerModule !== false,
+    syncEnabled: source.syncEnabled === true,
     rememberNasStatusState: source.rememberNasStatusState !== false,
     nasStatusExpanded: false,
     storageDetailsExpandedByDefault: source.storageDetailsExpandedByDefault === true,
@@ -1196,6 +1243,7 @@ function collect() {
     showSettingsPortalAnimation: showSettingsPortalAnimation.checked,
     contextMenuEnabled: contextMenuEnabled.checked,
     showContainerModule: showContainerModule.checked,
+    syncEnabled: syncEnabled.checked,
     rememberNasStatusState: rememberNasStatusState.checked,
     storageDetailsExpandedByDefault: storageDetailsExpandedByDefault.checked,
     refreshInterval: Number(refreshInterval.value) || 5,
@@ -1425,6 +1473,7 @@ function applyConfigToForm(config) {
   document.body.classList.toggle("settings-portal-disabled", config.showSettingsPortalAnimation === false);
   contextMenuEnabled.checked = config.contextMenuEnabled !== false;
   showContainerModule.checked = config.showContainerModule !== false;
+  syncEnabled.checked = config.syncEnabled === true;
   rememberNasStatusState.checked = config.rememberNasStatusState === true;
   storageDetailsExpandedByDefault.checked = config.storageDetailsExpandedByDefault === true;
   refreshInterval.value = String(config.refreshInterval || 5);
@@ -1442,16 +1491,19 @@ function applyConfigToForm(config) {
   services.forEach((service) => serviceRow(service));
   renderEmptyServices();
   connectionAddressDirty = false;
+  refreshSyncUsage();
 }
 
 function mergeExternalServices(services = []) {
   const currentServices = collect().services;
-  const existingKeys = new Set(currentServices.map((service) => serviceKey(service.url)));
-  const addedServices = sanitizeServices(services)
-    .filter((service) => !existingKeys.has(serviceKey(service.url)));
+  const mergedServices = dedupeServices([
+    ...currentServices,
+    ...sanitizeServices(services)
+  ]);
+  const addedServices = mergedServices.slice(currentServices.length);
   if (!addedServices.length) return;
   addedServices.forEach((service) => serviceRow(service));
-  configCache = { ...collect(), services: [...currentServices, ...addedServices] };
+  configCache = { ...collect(), services: mergedServices };
   renderEmptyServices();
   showMessage(`已同步新增的 ${addedServices.length} 个导航`, "success");
 }
@@ -1469,7 +1521,38 @@ async function init() {
   ]);
   applyConfigToForm(config);
   setRouteModeHelpVisible(helpPreference[routeModeHelpDismissedKey] !== true);
+  await detectSyncedConfig(config);
 }
+
+async function detectSyncedConfig(localConfig) {
+  const synced = await loadSyncedConfig();
+  if (!synced || !synced.nasUrl) return;
+  if (localConfig.syncEnabled) return;
+  if (localConfig.nasUrl && Array.isArray(localConfig.services) && localConfig.services.length) return;
+  const apply = window.confirm("检测到其他设备的配置，是否应用到本机？\n（NAS 密码和登录会话不会同步，需单独输入密码）");
+  if (!apply) return;
+  const merged = mergeSyncedConfig(localConfig, synced);
+  const syncResult = await saveConfig(merged);
+  if (syncResult) lastUploadedSyncedAt = syncResult;
+  configCache = merged;
+  applyConfigToForm(await loadConfig());
+  showMessage("已应用云端配置，请补充 NAS 密码", "success");
+}
+
+async function refreshSyncUsage() {
+  if (!syncUsageFill || !syncUsageUsed) return;
+  const { used, total } = await getSyncUsage();
+  const percent = Math.min(100, (used / total) * 100);
+  syncUsageFill.style.width = `${percent}%`;
+  syncUsageUsed.textContent = `${(used / 1024).toFixed(1)} KB`;
+}
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type !== "FNOSCONNECT_SYNC_UPDATED" || !configCache?.syncEnabled) return;
+  if (message.writerId && message.writerId === configCache.deviceId) return;
+  if (message.syncedAt && message.syncedAt === lastUploadedSyncedAt) return;
+  showMessage("检测到其他设备更新了配置，可点击「同步到本地」拉取", "info");
+});
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local" || !configCache) return;
@@ -1515,9 +1598,15 @@ form.addEventListener("submit", async (event) => {
   internalHost.value = configCache.internalUrl;
   externalHost.value = configCache.externalUrl;
   updateAddressHints();
-  await saveConfig(configCache);
+  const syncResult = await saveConfig(configCache);
+  if (syncResult) lastUploadedSyncedAt = syncResult;
   connectionAddressDirty = false;
-  showMessage(requiresTwoFactor ? "账号密码已验证，请在登录页完成两步验证" : "设置已保存", "success", requiresTwoFactor ? 3500 : 2200);
+  await refreshSyncUsage();
+  const savedMsg = requiresTwoFactor ? "账号密码已验证，请在登录页完成两步验证" : "设置已保存";
+  const syncMsg = configCache.syncEnabled
+    ? (syncResult ? "，已上传到云端" : "，但云端同步失败")
+    : "";
+  showMessage(savedMsg + syncMsg, configCache.syncEnabled && !syncResult ? "error" : "success", requiresTwoFactor ? 3500 : 2200);
 });
 
 addServiceBtn.addEventListener("click", openServiceModal);
@@ -1533,7 +1622,8 @@ themeModeButtons.forEach((button) => {
     setThemeMode(themeMode);
     const darkModeEnabled = resolveThemeMode(themeMode) === "dark";
     configCache = { ...configCache, themeMode, darkMode: darkModeEnabled };
-    await chrome.storage.local.set({ themeMode, darkMode: darkModeEnabled });
+    const syncResult = await saveConfig(configCache);
+    if (syncResult) lastUploadedSyncedAt = syncResult;
     showMessage("主题已更新", "success");
   });
 });
@@ -1575,7 +1665,9 @@ sortServicesGrid.addEventListener("dragenter", (event) => {
 });
 sortServicesSaveBtn.addEventListener("click", async () => {
   const services = sortedServicesFromGrid();
-  await chrome.storage.local.set({ services });
+  configCache = { ...configCache, services };
+  const syncResult = await saveConfig(configCache);
+  if (syncResult) lastUploadedSyncedAt = syncResult;
   renderServiceRows(services);
   closeSortServicesModal();
   showMessage("导航排序已保存", "success");
@@ -1600,6 +1692,72 @@ popupSizeButtons.forEach((button) => {
 });
 showSettingsPortalAnimation.addEventListener("change", () => {
   document.body.classList.toggle("settings-portal-disabled", !showSettingsPortalAnimation.checked);
+});
+syncEnabled.addEventListener("change", async () => {
+  if (syncEnabled.checked) {
+    configCache = collect();
+    configCache.syncEnabled = true;
+    await saveConfig(configCache, { skipSync: true });
+    const synced = await loadSyncedConfig();
+    if (!synced) {
+      const syncResult = await syncConfigToCloud(configCache);
+      if (syncResult) {
+        lastUploadedSyncedAt = syncResult;
+        showMessage("已开启跨设备同步，配置已上传到云端", "success");
+      } else {
+        showMessage("已开启同步，但云端上传失败", "error");
+      }
+    } else {
+      showMessage("云端已有配置，可点击「同步到本地」拉取", "info");
+    }
+    await refreshSyncUsage();
+  } else {
+    configCache = collect();
+    configCache.syncEnabled = false;
+    await saveConfig(configCache, { skipSync: true });
+    await refreshSyncUsage();
+    showMessage("已关闭自动同步，云端配置已保留", "info");
+  }
+});
+syncPullBtn.addEventListener("click", async () => {
+  if (!syncEnabled.checked) {
+    showMessage("请先开启跨设备同步", "info");
+    return;
+  }
+  const synced = await loadSyncedConfig();
+  if (!synced) {
+    showMessage("云端没有可同步的配置", "info");
+    return;
+  }
+  const merged = mergeSyncedConfig(configCache, synced);
+  await saveConfig(merged, { skipSync: true });
+  configCache = merged;
+  applyConfigToForm(await loadConfig());
+  activateTab("system");
+  await refreshSyncUsage();
+  showMessage("已从云端同步配置到本地", "success");
+});
+syncPushBtn.addEventListener("click", async () => {
+  if (!syncEnabled.checked) {
+    showMessage("请先开启跨设备同步", "info");
+    return;
+  }
+  configCache = collect();
+  const syncResult = await saveConfig(configCache);
+  if (syncResult) {
+    lastUploadedSyncedAt = syncResult;
+    await refreshSyncUsage();
+    showMessage("已上传当前配置到云端", "success");
+  } else {
+    showMessage("本地配置已保存，但上传到云端失败", "error");
+  }
+});
+syncClearBtn.addEventListener("click", async () => {
+  const confirmed = window.confirm("确认清空云端配置吗？所有设备的同步数据都会被删除，且无法恢复。本机配置不会受影响。");
+  if (!confirmed) return;
+  await clearSyncedConfig();
+  await refreshSyncUsage();
+  showMessage("已清空云端配置，本机配置未改变", "info");
 });
 [nasProtocol, nasHost, nasPort].forEach((input) => {
   input.addEventListener("input", () => {
@@ -1742,6 +1900,7 @@ logoutBtn.addEventListener("click", async () => {
 resetBtn.addEventListener("click", async () => {
   const confirmed = window.confirm("确认重置插件吗？账号、个人导航、忽略列表、主题和所有设置都会被清空，此操作不可恢复。");
   if (!confirmed) return;
+  if (configCache?.syncEnabled) await clearSyncedConfig();
   await chrome.storage.local.clear();
   setRouteModeHelpVisible(true);
   configCache = { ...defaultConfig, services: [] };
@@ -1759,6 +1918,7 @@ resetBtn.addEventListener("click", async () => {
   document.body.classList.remove("settings-portal-disabled");
   contextMenuEnabled.checked = defaultConfig.contextMenuEnabled;
   showContainerModule.checked = defaultConfig.showContainerModule;
+  syncEnabled.checked = defaultConfig.syncEnabled;
   rememberNasStatusState.checked = defaultConfig.rememberNasStatusState;
   storageDetailsExpandedByDefault.checked = defaultConfig.storageDetailsExpandedByDefault;
   refreshInterval.value = String(defaultConfig.refreshInterval);
@@ -1770,6 +1930,7 @@ resetBtn.addEventListener("click", async () => {
   externalPort.value = "";
   updateAccessSettingsVisibility();
   updateAddressHints();
+  await refreshSyncUsage();
   showMessage("插件已重置", "success");
 });
 

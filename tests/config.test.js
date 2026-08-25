@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildEndpoint,
   buildExternalHttpBase,
+  buildSyncConfig,
   composeConnectionUrl,
   dedupeServices,
   loadConfig,
@@ -10,10 +11,66 @@ import {
   normalizeHttpBase,
   resolveServiceUrl,
   saveConfig,
+  syncConfigToCloud,
   serviceIdentityKeys,
   splitConnectionUrl,
   validateLoginInput
 } from "../src/config.js";
+
+test("builds sync data without passwords or auth sessions", () => {
+  const synced = buildSyncConfig({
+    nasUrl: "https://nas.example.com:5666",
+    username: "admin",
+    password: "do-not-sync",
+    fnosAuthSession: { accessToken: "do-not-sync" },
+    services: [{ name: "导航", url: "https://example.com", iconData: "data:image/png;base64,secret" }]
+  });
+
+  assert.equal(synced.username, "admin");
+  assert.equal("password" in synced, false);
+  assert.equal("fnosAuthSession" in synced, false);
+  assert.equal(synced.services[0].iconData, "");
+});
+
+test("chunks UTF-8 sync data below the per-item byte quota and skips unchanged rewrites", async () => {
+  const syncStore = {};
+  let setCalls = 0;
+  globalThis.chrome = {
+    storage: {
+      sync: {
+        get: async (keys) => {
+          if (Array.isArray(keys)) return Object.fromEntries(keys.filter((key) => key in syncStore).map((key) => [key, syncStore[key]]));
+          if (typeof keys === "string") return { [keys]: syncStore[keys] };
+          return { ...syncStore };
+        },
+        set: async (values) => {
+          setCalls += 1;
+          Object.assign(syncStore, values);
+        },
+        remove: async (keys) => keys.forEach((key) => delete syncStore[key])
+      }
+    }
+  };
+
+  const config = {
+    nasUrl: "http://nas.local:5666",
+    services: Array.from({ length: 160 }, (_, index) => ({
+      name: `导航项目${index}测试`,
+      url: `https://example.com/service/${index}`
+    }))
+  };
+  const firstSyncedAt = await syncConfigToCloud(config);
+  const chunkKeys = Object.keys(syncStore).filter((key) => key.startsWith("syncC_"));
+  assert.ok(chunkKeys.length > 1);
+  for (const key of chunkKeys) {
+    assert.ok(new TextEncoder().encode(syncStore[key]).byteLength <= 6000);
+  }
+  const callsAfterFirstWrite = setCalls;
+  const secondSyncedAt = await syncConfigToCloud(config);
+  assert.equal(secondSyncedAt, firstSyncedAt);
+  assert.equal(setCalls, callsAfterFirstWrite);
+  delete globalThis.chrome;
+});
 
 test("deduplicates equivalent Docker URLs and preserves the first entry", () => {
   const services = dedupeServices([
@@ -23,6 +80,16 @@ test("deduplicates equivalent Docker URLs and preserves the first entry", () => 
 
   assert.equal(services.length, 1);
   assert.equal(services[0].name, "qBittorrent");
+});
+
+test("deduplicates a just-saved service against a normalized external update", () => {
+  const services = dedupeServices([
+    { name: "服务", url: "https://example.com/app/", source: "" },
+    { name: "服务", url: "https://example.com/app", source: "" }
+  ]);
+
+  assert.equal(services.length, 1);
+  assert.equal(services[0].url, "https://example.com/app/");
 });
 
 test("matches Docker services by stable identity after the NAS host changes", () => {

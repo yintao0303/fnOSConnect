@@ -1,4 +1,4 @@
-import { buildExternalHttpBase, buildHttpBase, buildInternalHttpBase, clearFnosAuthSession, composeConnectionUrl, dedupeServices, isIpv6Address, loadConfig, normalizeAccessHost, normalizeHttpBase, resolveServiceUrl, resolveThemeMode, saveConfig, saveFnosAuthSession, serviceIdentityKeys, splitConnectionUrl, systemShortcuts, validateLoginInput } from "./config.js";
+import { buildExternalHttpBase, buildHttpBase, buildInternalHttpBase, clearFnosAuthSession, composeConnectionUrl, dedupeServices, isIpv6Address, loadConfig, loadSyncedConfig, mergeSyncedConfig, normalizeAccessHost, normalizeHttpBase, resolveServiceUrl, resolveThemeMode, saveConfig, saveFnosAuthSession, serviceIdentityKeys, splitConnectionUrl, systemShortcuts, validateLoginInput } from "./config.js";
 import { FnosAuthenticationError, FnosClient, TwoFactorRequiredError } from "./fnosClient.js";
 import { iconByKey, iconPickerMarkup, iconVisualMarkup, serviceIconKey, setupIconPicker } from "./icons.js";
 import { QbitClient } from "./qbitClient.js";
@@ -23,6 +23,9 @@ import sunIcon from "../images/sun.svg";
 import moonIcon from "../images/moon.svg";
 import systemThemeIcon from "../images/system.svg";
 
+// Show the release notice once for a new install or upgrade.
+const FORCE_RELEASE_NOTICE_FOR_TEST = false;
+
 const shortcutImages = {
   "fnos-home": fnosImage,
   "fnos-media": movieImage,
@@ -43,6 +46,12 @@ const els = {
   twoFactorMessage: document.querySelector("#twoFactorMessage"),
   twoFactorBack: document.querySelector("#twoFactorBackBtn"),
   loginBanner: document.querySelector("#loginBanner"),
+  loginSyncArea: document.querySelector("#loginSyncArea"),
+  loginSyncBtn: document.querySelector("#loginSyncBtn"),
+  releaseNoticeModal: document.querySelector("#releaseNoticeModal"),
+  releaseNoticeClose: document.querySelector("#releaseNoticeClose"),
+  releaseNoticeKicker: document.querySelector("#releaseNoticeKicker"),
+  releaseNoticeVersion: document.querySelector("#releaseNoticeVersion"),
   loginDisplayName: document.querySelector("#loginDisplayName"),
   loginProtocol: document.querySelector("#loginProtocol"),
   loginHost: document.querySelector("#loginHost"),
@@ -1326,17 +1335,29 @@ function serviceRow(service = { name: "", url: "", color: "#2563eb" }) {
 
 function renderIconPopover(row) {
   const popover = row.querySelector(".icon-popover");
+  const iconUrlValue = iconUrlPrefill(row);
   popover.innerHTML = `
     <div class="icon-popover-head">
       <div class="icon-current">${row.querySelector(".icon-preview").innerHTML}</div>
       <button type="button" class="upload-image">上传图片</button>
       <button type="button" class="fetch-favicon">获取服务图标</button>
     </div>
+    <div class="icon-url-row">
+      <input class="icon-url-input" type="url" placeholder="图标 URL，如 https://example.com/logo.png" value="${escapeAttr(iconUrlValue)}" />
+      <button type="button" class="icon-url-apply">应用</button>
+    </div>
     ${iconPickerMarkup(row.dataset.previewFallback || "S")}
   `;
   setupIconPicker(popover);
   popover.querySelector(".upload-image").addEventListener("click", () => row.querySelector(".service-icon-file").click());
   popover.querySelector(".fetch-favicon").addEventListener("click", () => fetchServiceIcon(row));
+  popover.querySelector(".icon-url-apply").addEventListener("click", () => applyIconUrl(row));
+  popover.querySelector(".icon-url-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      applyIconUrl(row);
+    }
+  });
   popover.querySelectorAll(".icon-choice").forEach((button) => {
     button.addEventListener("click", () => {
       row.querySelector(".service-icon-key").value = button.dataset.iconKey;
@@ -1363,6 +1384,32 @@ async function fetchServiceIcon(row) {
     renderIconPopover(row);
   } catch {
     button.textContent = "获取失败";
+    setTimeout(() => {
+      button.textContent = originalText;
+    }, 1200);
+  }
+}
+
+function iconUrlPrefill(row) {
+  const iconData = row.dataset.iconData || "";
+  return /^https?:\/\//i.test(iconData) ? iconData : "";
+}
+
+async function applyIconUrl(row) {
+  const input = row.querySelector(".icon-url-input");
+  const button = row.querySelector(".icon-url-apply");
+  const url = String(input?.value || "").trim();
+  if (!url) return;
+  const originalText = button.textContent;
+  button.textContent = "加载中";
+  try {
+    await ensureImageLoads(url);
+    row.dataset.iconData = url;
+    row.querySelector(".service-icon-key").value = "";
+    updateRowIconPreview(row);
+    renderIconPopover(row);
+  } catch {
+    button.textContent = "加载失败";
     setTimeout(() => {
       button.textContent = originalText;
     }, 1200);
@@ -1867,6 +1914,7 @@ function validateLoginForm() {
 }
 
 async function init() {
+  await maybeShowReleaseNotice();
   const config = await loadConfig();
   activeConfig = config;
   applyTheme(config);
@@ -1881,8 +1929,60 @@ async function init() {
     els.navSetupView.hidden = true;
     els.dashboardView.hidden = true;
     showCredentialLogin(config);
+    detectLoginSyncConfig(config);
   }
 }
+
+async function maybeShowReleaseNotice() {
+  const currentVersion = chrome.runtime.getManifest().version;
+  const stored = await chrome.storage.local.get(["fnosconnectReleaseNotice", "fnosconnectReleaseNoticeSeen"]);
+  const notice = stored.fnosconnectReleaseNotice;
+  if (!FORCE_RELEASE_NOTICE_FOR_TEST && (!notice || notice.version !== currentVersion)) return;
+  if (!FORCE_RELEASE_NOTICE_FOR_TEST && stored.fnosconnectReleaseNoticeSeen === currentVersion) return;
+  els.releaseNoticeKicker.textContent = "fnOS Connect · 新版本到站";
+  els.releaseNoticeVersion.textContent = `v${currentVersion}`;
+  els.releaseNoticeModal.hidden = false;
+  await chrome.storage.local.set({ fnosconnectReleaseNoticeSeen: currentVersion });
+}
+
+function closeReleaseNotice() {
+  els.releaseNoticeModal.hidden = true;
+}
+
+async function detectLoginSyncConfig(config) {
+  if (config.syncEnabled) {
+    els.loginSyncArea.hidden = true;
+    return;
+  }
+  const synced = await loadSyncedConfig();
+  els.loginSyncArea.hidden = !(synced && (synced.nasUrl || (Array.isArray(synced.services) && synced.services.length)));
+}
+
+els.loginSyncBtn.addEventListener("click", async () => {
+  const synced = await loadSyncedConfig();
+  if (!synced) {
+    setBanner(els.loginBanner, "云端没有可用的配置", "error");
+    return;
+  }
+  const merged = mergeSyncedConfig(activeConfig, synced);
+  merged.syncEnabled = true;
+  merged.password = "";
+  merged.onboardingComplete = true;
+  merged.hasCompletedNavigationSetup = true;
+  await saveConfig(merged, { skipSync: true });
+  activeConfig = merged;
+  fillLogin(merged);
+  els.loginSyncArea.hidden = true;
+  setBanner(els.loginBanner, "已应用云端配置，请输入密码后登录", "ok");
+});
+
+els.releaseNoticeClose.addEventListener("click", closeReleaseNotice);
+els.releaseNoticeModal.addEventListener("click", (event) => {
+  if (event.target === els.releaseNoticeModal) closeReleaseNotice();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !els.releaseNoticeModal.hidden) closeReleaseNotice();
+});
 
 setupConnectionProtocolPicker(els.loginProtocol);
 setupLoginGalaxy(els.loginSubmit);
@@ -2018,7 +2118,7 @@ els.resourceToggle.addEventListener("click", async () => {
   setResourceExpanded(expanded);
   if (!activeConfig.rememberNasStatusState) return;
   activeConfig = { ...activeConfig, nasStatusExpanded: expanded };
-  await chrome.storage.local.set({ nasStatusExpanded: expanded });
+  await saveConfig(activeConfig);
 });
 els.storageDetailsToggle.addEventListener("click", () => {
   if (!resourceExpanded) return;

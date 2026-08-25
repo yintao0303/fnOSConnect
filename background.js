@@ -68,9 +68,17 @@ function sendQuickAddMessage(tabId, allowInjection = true) {
   });
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   installQbitHeaderRule();
   syncContextMenu();
+  if (details.reason === "install" || details.reason === "update") {
+    chrome.storage.local.set({
+      fnosconnectReleaseNotice: {
+        version: chrome.runtime.getManifest().version,
+        reason: details.reason
+      }
+    });
+  }
 });
 chrome.runtime.onStartup.addListener(() => {
   installQbitHeaderRule();
@@ -84,4 +92,14 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== ADD_TO_NAVIGATION_MENU_ID || !tab?.id) return;
   sendQuickAddMessage(tab.id);
+});
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "sync" && changes.syncConfig) {
+    const synced = changes.syncConfig.newValue || {};
+    chrome.runtime.sendMessage({
+      type: "FNOSCONNECT_SYNC_UPDATED",
+      syncedAt: synced.syncedAt || 0,
+      writerId: synced.writerId || ""
+    }).catch(() => {});
+  }
 });

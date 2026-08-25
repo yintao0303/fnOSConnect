@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "飞牛 fnOS Connect 个人导航",
   "description": "连接飞牛 fnOS，查看 NAS 运行状态，管理个人导航，并支持 Docker 服务、qBittorrent 任务和内外网切换。",
-  "version": "1.3",
+  "version": "1.4",
   "icons": {
     "16": "images/fnlogo-16.png",
     "32": "images/fnlogo-32.png",

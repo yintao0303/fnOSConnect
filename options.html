@@ -102,6 +102,48 @@
         <section class="tab-panel" data-panel="system">
           <section class="panel">
             <h2>主面板</h2>
+            <div class="setting-row sync-row">
+              <div class="sync-header">
+                <div class="setting-copy">
+                  <strong>跨设备同步</strong>
+                  <small>通过 Chrome 账号在多台电脑间同步配置</small>
+                </div>
+                <label class="sync-toggle">
+                  <span>自动同步</span>
+                  <span class="ios-switch" aria-label="启用跨设备同步">
+                    <input id="syncEnabled" type="checkbox" />
+                    <span class="ios-switch-track">
+                      <span class="ios-switch-thumb"></span>
+                    </span>
+                  </span>
+                </label>
+              </div>
+              <div class="sync-content">
+                <div class="sync-detail">
+                  <div class="sync-detail-title">同步范围</div>
+                  <div><b>会同步</b>：NAS 地址、内外网 URL、个人导航、主题与界面设置、内置图标和 URL 图标</div>
+                  <div><b>不会同步</b>：NAS 密码、qBittorrent 密码、本地上传图标、登录会话</div>
+                </div>
+                <div class="sync-side">
+                  <div class="sync-controls" aria-label="同步操作">
+                    <button id="syncPullBtn" type="button" class="text-button">同步到本地</button>
+                    <button id="syncPushBtn" type="button" class="text-button">上传到云端</button>
+                    <button id="syncClearBtn" type="button" class="text-button danger-text-button">清空云端</button>
+                  </div>
+                  <div class="sync-usage">
+                    <div class="sync-usage-bar"><span id="syncUsageFill"></span></div>
+                    <div class="sync-usage-meta">
+                      <span>云端占用 <b id="syncUsageUsed">0 KB</b></span>
+                      <span>上限 100 KB</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="sync-warn">
+                <svg class="sync-warn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                <span>移除扩展可能清空云端数据。重装前请保留另一台设备同步，或先导出配置。</span>
+              </div>
+            </div>
             <label class="setting-row">
               <span class="setting-copy">
                 <strong>刷新频率</strong>
@@ -326,7 +368,11 @@
               <div class="about-section-head"><div><span>CHANGELOG</span><h2>更新日志</h2></div><p>持续打磨连接体验与个人导航能力。</p></div>
               <div class="changelog-list">
                 <article class="changelog-item current">
-                  <div class="changelog-version"><strong>v1.3</strong><span>当前版本</span></div>
+                  <div class="changelog-version"><strong>v1.4</strong><span>当前版本</span></div>
+                  <div class="changelog-content"><h3>跨设备同步与自定义图标</h3><ul><li>通过 Chrome 账号同步导航、连接地址、主题等配置，保存后自动上传。</li><li>支持手动上传到云端，也可以在另一台设备同步到本地继续使用。</li><li>个人导航图标支持填写 URL 地址，使用自己的图标。</li></ul></div>
+                </article>
+                <article class="changelog-item">
+                  <div class="changelog-version"><strong>v1.3</strong><span>连接与状态升级</span></div>
                   <div class="changelog-content"><h3>连接、状态与界面体验升级</h3><ul><li>内外网地址升级为完整 URL，支持 HTTPS/WSS、FRP、自定义端口与应用独立反代。</li><li>重做登录和导航地址配置，兼容旧配置并修复地址同步、自动路由及重复导航问题。</li><li>NAS 状态新增硬盘容量、用途、温度、健康状态与使用时长，兼容不支持的设备。</li><li>优化大小尺寸布局、展开收起动画、固定顶部栏及多处加载抖动问题。</li><li>新增容器显示、NAS 卡片状态、硬盘默认展开及设置页背景动画开关。</li></ul></div>
                 </article>
                 <article class="changelog-item">

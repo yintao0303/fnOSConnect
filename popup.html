@@ -69,6 +69,14 @@
             </button>
             <div id="loginBanner" class="banner login-feedback muted" role="status" aria-live="polite" hidden></div>
           </div>
+          <div class="login-sync-area" id="loginSyncArea" hidden>
+            <button id="loginSyncBtn" type="button" class="login-sync-btn">
+              <svg class="login-sync-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.6 1.5A4 4 0 0 0 6 19z"></path>
+              </svg>
+              <span>使用云端数据</span>
+            </button>
+          </div>
         </form>
         <form id="twoFactorForm" class="login-form two-factor-form" hidden>
           <p class="two-factor-copy">
@@ -333,5 +341,63 @@
         </section>
       </section>
     </main>
+    <section id="releaseNoticeModal" class="release-notice-backdrop" role="dialog" aria-modal="true" aria-labelledby="releaseNoticeTitle" hidden>
+      <article class="release-notice-card">
+        <header class="release-brand">
+          <div class="release-brand-mark">
+            <img src="images/fnlogo-48.png" alt="飞牛 fnOS" />
+          </div>
+          <div class="release-brand-copy">
+            <strong>飞牛 fnOS Connect</strong>
+            <span>个人导航 · NAS 控制台</span>
+          </div>
+          <div class="release-version-badge" aria-label="当前版本 v1.4">
+            <i aria-hidden="true"></i>
+            <strong id="releaseNoticeVersion">v1.4</strong>
+          </div>
+        </header>
+        <div class="release-notice-copy">
+          <span class="release-notice-kicker" id="releaseNoticeKicker">fnOS Connect · 新鲜出炉</span>
+          <h2 id="releaseNoticeTitle">这次更新，导航不迷路</h2>
+        </div>
+        <div class="release-notice-section">
+          <div class="release-notice-section-head">
+            <span>更新记录</span>
+            <small>向下滚动查看全部</small>
+          </div>
+          <div class="release-changelog">
+            <article class="release-changelog-item current">
+              <div class="release-changelog-version"><strong>v1.4</strong><span><i aria-hidden="true"></i>当前版本</span></div>
+              <div class="release-changelog-content"><h3>跨设备同步与自定义图标</h3><ul><li>通过 Chrome 账号同步导航、连接地址、主题等配置，保存后自动上传。</li><li>支持手动上传到云端，也可以在另一台设备同步到本地继续使用。</li><li>个人导航图标支持填写 URL 地址，使用自己的图标。</li></ul></div>
+            </article>
+            <article class="release-changelog-item">
+              <div class="release-changelog-version"><strong>v1.3</strong><span>连接与状态升级</span></div>
+              <div class="release-changelog-content"><h3>连接、状态与界面体验升级</h3><ul><li>内外网地址升级为完整 URL，支持 HTTPS/WSS、FRP、自定义端口与应用独立反代。</li><li>重做登录和导航地址配置，兼容旧配置并修复地址同步、自动路由及重复导航问题。</li><li>NAS 状态新增硬盘容量、用途、温度、健康状态与使用时长。</li><li>新增容器显示、NAS 卡片状态、硬盘默认展开及设置页背景动画开关。</li></ul></div>
+            </article>
+            <article class="release-changelog-item">
+              <div class="release-changelog-version"><strong>v1.2</strong><span>安全登录升级</span></div>
+              <div class="release-changelog-content"><h3>安全登录与个人导航全面升级</h3><ul><li>新增 fnOS 两步验证、可信设备与登录会话复用。</li><li>新增网页右键快速添加、站点图标获取和右键功能开关。</li><li>重做个人导航添加流程，支持完整图标管理与宫格拖拽排序。</li><li>新增跟随系统主题、关于、更新日志与打赏支持页面。</li></ul></div>
+            </article>
+            <article class="release-changelog-item">
+              <div class="release-changelog-version"><strong>v1.1</strong><span>网络访问优化</span></div>
+              <div class="release-changelog-content"><h3>内外网连接规则优化</h3><ul><li>移除“优先使用 WSS/HTTPS”选项，内网统一使用 HTTP/WS 协议。</li><li>内外网地址支持单独设置端口，内网端口默认回退 NAS 主端口。</li><li>系统快捷入口切换内外网时，Host 和端口同步跟随。</li></ul></div>
+            </article>
+            <article class="release-changelog-item">
+              <div class="release-changelog-version"><strong>v1.0</strong><span>首个版本</span></div>
+              <div class="release-changelog-content"><h3>fnOSConnect 正式启程</h3><ul><li>支持 fnOS 登录、资源状态展示与定时刷新。</li><li>支持个人导航、Docker 服务发现、内外网切换和 qBittorrent 任务摘要。</li></ul></div>
+            </article>
+          </div>
+        </div>
+        <div class="release-feedback-card">
+          <img class="release-feedback-avatar" src="images/Todd.jpg" alt="作者头像" />
+          <div>
+            <strong>遇到问题，欢迎来敲我</strong>
+            <p>如果哪里卡住了，欢迎发邮件告诉我。Bug 不会因为被看见就害羞消失，但我们可以一起把它送走。</p>
+            <a class="release-email" href="mailto:yintaotao0303@gmail.com">yintaotao0303@gmail.com</a>
+          </div>
+        </div>
+        <button id="releaseNoticeClose" class="release-notice-close" type="button">知道了，开始使用</button>
+      </article>
+    </section>
   </body>
 </html>

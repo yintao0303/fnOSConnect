@@ -59,6 +59,7 @@ export const defaultConfig = {
   showSettingsPortalAnimation: true,
   contextMenuEnabled: true,
   showContainerModule: true,
+  syncEnabled: false,
   rememberNasStatusState: true,
   nasStatusExpanded: false,
   storageDetailsExpandedByDefault: false,
@@ -226,7 +227,7 @@ export function dedupeServices(services = []) {
   });
 }
 
-export async function saveConfig(config) {
+export async function saveConfig(config, { skipSync = false } = {}) {
   const nasUrl = normalizeConnectionUrl(config.nasUrl || legacyAccessUrl(config.nasHost, config.nasPort || "5666"));
   const parsedNas = parseEndpoint(nasUrl);
   const internalUrl = normalizeHttpBase(
@@ -257,6 +258,19 @@ export async function saveConfig(config) {
     ...normalizedConfig,
     endpoint: buildEndpoint(normalizedConfig)
   });
+  if (!skipSync && normalizedConfig.syncEnabled) {
+    return syncConfigToCloud(normalizedConfig);
+  }
+  return null;
+}
+
+export async function getSyncUsage() {
+  try {
+    const used = await new Promise((resolve) => chrome.storage.sync.getBytesInUse(resolve));
+    return { used: Number(used) || 0, total: 102400 };
+  } catch {
+    return { used: 0, total: 102400 };
+  }
 }
 
 export async function saveFnosAuthSession(session) {
@@ -643,4 +657,183 @@ export function systemShortcuts(config) {
     { id: "fnos-media", name: "影视", url: mediaUrl, kind: "system", color: "#f59e0b", iconKey: "film", pinned: true },
     { id: "fnos-photos", name: "相册", url: photosUrl, kind: "system", color: "#db2777", iconKey: "image", pinned: true }
   ];
+}
+
+const SYNC_CONFIG_KEY = "syncConfig";
+const SYNC_CONFIG_VERSION = 1;
+const SYNC_CHUNK_SIZE = 6000;
+const SYNC_CHUNK_PREFIX = "syncC_";
+
+function stripBase64IconData(iconData = "") {
+  return /^data:image\//i.test(iconData) ? "" : iconData;
+}
+
+export function buildSyncConfig(config = {}) {
+  const services = (Array.isArray(config.services) ? config.services : []).map((service = {}) => ({
+    name: String(service.name || "").slice(0, 48),
+    url: String(service.url || "").trim(),
+    iconKey: String(service.iconKey || "").trim(),
+    iconData: stripBase64IconData(service.iconData),
+    source: ["nas", "docker"].includes(service.source) ? service.source : "",
+    internalUrl: String(service.internalUrl || "").trim(),
+    externalUrl: String(service.externalUrl || "").trim(),
+    internalRouteMode: service.internalRouteMode || service.routeMode || "custom",
+    externalRouteMode: service.externalRouteMode || "auto",
+    servicePort: String(service.servicePort || "").trim(),
+    dockerServiceId: String(service.dockerServiceId || "").trim(),
+    ...(service.qbit ? {
+      qbit: {
+        enabled: true,
+        username: String(service.qbit.username || ""),
+        limit: Math.min(5, Math.max(1, Number(service.qbit.limit) || 3)),
+        downloadingOnly: service.qbit.downloadingOnly === true
+      }
+    } : {})
+  }));
+  return {
+    version: SYNC_CONFIG_VERSION,
+    syncedAt: Date.now(),
+    writerId: String(config.deviceId || ""),
+    nasUrl: config.nasUrl || "",
+    internalUrl: config.internalUrl || "",
+    externalUrl: config.externalUrl || "",
+    displayName: config.displayName || "",
+    username: config.username || "",
+    themeMode: normalizeThemeMode(config.themeMode, config.darkMode),
+    popupSize: config.popupSize === "large" ? "large" : "small",
+    logoAnimation: config.logoAnimation !== false,
+    showSettingsPortalAnimation: config.showSettingsPortalAnimation !== false,
+    contextMenuEnabled: config.contextMenuEnabled !== false,
+    showContainerModule: config.showContainerModule !== false,
+    rememberNasStatusState: config.rememberNasStatusState === true,
+    nasStatusExpanded: config.nasStatusExpanded === true,
+    storageDetailsExpandedByDefault: config.storageDetailsExpandedByDefault === true,
+    refreshInterval: Number(config.refreshInterval) || 5,
+    accessSwitchEnabled: Boolean(config.accessSwitchEnabled),
+    accessMode: config.accessMode === "external" ? "external" : "internal",
+    services,
+    ignoredServiceOrigins: Array.isArray(config.ignoredServiceOrigins)
+      ? config.ignoredServiceOrigins.map((item) => String(item || "").trim()).filter(Boolean)
+      : []
+  };
+}
+
+export async function syncConfigToCloud(config) {
+  const payload = buildSyncConfig(config);
+  const json = JSON.stringify(payload);
+  try {
+    const previous = await loadSyncedConfig();
+    if (previous && JSON.stringify({ ...previous, syncedAt: 0 }) === JSON.stringify({ ...payload, syncedAt: 0 })) {
+      return Number(previous.syncedAt) || payload.syncedAt;
+    }
+    const oldMeta = await chrome.storage.sync.get(SYNC_CONFIG_KEY);
+    const oldCount = oldMeta?.[SYNC_CONFIG_KEY]?.__chunked ? oldMeta[SYNC_CONFIG_KEY].count : 0;
+    const chunks = splitUtf8Chunks(json, SYNC_CHUNK_SIZE);
+    if (chunks.length === 1) {
+      await chrome.storage.sync.set({ [SYNC_CONFIG_KEY]: payload });
+      await pruneSyncChunks(0, oldCount);
+      return payload.syncedAt;
+    }
+    const data = { [SYNC_CONFIG_KEY]: { __chunked: true, count: chunks.length, length: json.length, syncedAt: payload.syncedAt } };
+    chunks.forEach((chunk, index) => { data[`${SYNC_CHUNK_PREFIX}${index}`] = chunk; });
+    await chrome.storage.sync.set(data);
+    await pruneSyncChunks(chunks.length, oldCount);
+    return payload.syncedAt;
+  } catch (error) {
+    console.error("[fnOSConnect] syncConfigToCloud failed:", error, "size:", json.length);
+    return null;
+  }
+}
+
+function splitUtf8Chunks(value, maxBytes) {
+  const encoder = new TextEncoder();
+  const chunks = [];
+  let current = "";
+  let currentBytes = 0;
+  for (const character of value) {
+    const characterBytes = encoder.encode(character).byteLength;
+    if (current && currentBytes + characterBytes > maxBytes) {
+      chunks.push(current);
+      current = "";
+      currentBytes = 0;
+    }
+    current += character;
+    currentBytes += characterBytes;
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+async function pruneSyncChunks(keepCount, oldCount = 0) {
+  if (!oldCount && !keepCount) return;
+  const upper = Math.max(oldCount, keepCount) + 1;
+  const keys = [];
+  for (let i = keepCount; i < upper; i++) {
+    keys.push(`${SYNC_CHUNK_PREFIX}${i}`);
+  }
+  if (!keys.length) return;
+  try {
+    await chrome.storage.sync.remove(keys);
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
+export async function loadSyncedConfig() {
+  const result = await chrome.storage.sync.get(SYNC_CONFIG_KEY);
+  const meta = result?.[SYNC_CONFIG_KEY];
+  if (!meta || typeof meta !== "object") return null;
+  if (!meta.__chunked) return meta;
+  const chunkKeys = [];
+  for (let i = 0; i < meta.count; i++) {
+    chunkKeys.push(`${SYNC_CHUNK_PREFIX}${i}`);
+  }
+  const chunks = await chrome.storage.sync.get(chunkKeys);
+  const json = chunkKeys.map((key) => chunks[key] || "").join("");
+  if (!json) return null;
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+export function mergeSyncedConfig(local = {}, synced = {}) {
+  const picked = {
+    nasUrl: synced.nasUrl || local.nasUrl || "",
+    internalUrl: synced.internalUrl || local.internalUrl || "",
+    externalUrl: synced.externalUrl || local.externalUrl || "",
+    displayName: synced.displayName ?? local.displayName ?? "",
+    username: synced.username ?? local.username ?? "",
+    themeMode: normalizeThemeMode(synced.themeMode, synced.darkMode),
+    popupSize: synced.popupSize === "large" ? "large" : "small",
+    logoAnimation: synced.logoAnimation !== false,
+    showSettingsPortalAnimation: synced.showSettingsPortalAnimation !== false,
+    contextMenuEnabled: synced.contextMenuEnabled !== false,
+    showContainerModule: synced.showContainerModule !== false,
+    rememberNasStatusState: synced.rememberNasStatusState === true,
+    nasStatusExpanded: synced.nasStatusExpanded === true,
+    storageDetailsExpandedByDefault: synced.storageDetailsExpandedByDefault === true,
+    refreshInterval: Number(synced.refreshInterval) || 5,
+    accessSwitchEnabled: Boolean(synced.accessSwitchEnabled),
+    accessMode: synced.accessMode === "external" ? "external" : "internal",
+    services: Array.isArray(synced.services) ? dedupeServices(synced.services.map(normalizeServiceAccess)) : local.services || [],
+    ignoredServiceOrigins: Array.isArray(synced.ignoredServiceOrigins) ? synced.ignoredServiceOrigins : local.ignoredServiceOrigins || []
+  };
+  return {
+    ...local,
+    ...picked,
+    syncEnabled: local.syncEnabled === true,
+    password: local.password ?? "",
+    fnosAuthSession: local.fnosAuthSession ?? null,
+    deviceId: local.deviceId || crypto.randomUUID()
+  };
+}
+
+export async function clearSyncedConfig() {
+  const keys = [SYNC_CONFIG_KEY];
+  for (let i = 0; i < 50; i++) {
+    keys.push(`${SYNC_CHUNK_PREFIX}${i}`);
+  }
+  await chrome.storage.sync.remove(keys);
 }
