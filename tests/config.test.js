@@ -14,8 +14,24 @@ import {
   syncConfigToCloud,
   serviceIdentityKeys,
   splitConnectionUrl,
+  systemShortcuts,
   validateLoginInput
 } from "../src/config.js";
+
+test("builds fnOS system shortcuts including music from the active access URL", () => {
+  const shortcuts = systemShortcuts({
+    accessSwitchEnabled: true,
+    accessMode: "external",
+    externalUrl: "https://nas.example.com:8443"
+  });
+
+  assert.deepEqual(shortcuts.map(({ id, name, url }) => ({ id, name, url })), [
+    { id: "fnos-home", name: "飞牛", url: "https://nas.example.com:8443" },
+    { id: "fnos-media", name: "影视", url: "https://nas.example.com:8443/v" },
+    { id: "fnos-music", name: "音乐", url: "https://nas.example.com:8443/music" },
+    { id: "fnos-photos", name: "相册", url: "https://nas.example.com:8443/p" }
+  ]);
+});
 
 test("builds sync data without passwords or auth sessions", () => {
   const synced = buildSyncConfig({

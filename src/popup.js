@@ -7,6 +7,7 @@ import "./style.css";
 import fnosImage from "../images/fnos.png";
 import movieImage from "../images/movie.png";
 import photoImage from "../images/photo.png";
+import musicImage from "../images/music.png";
 import iconCpu from "../images/icon-cpu.png";
 import iconFnos from "../images/icon-fnos.png";
 import iconGpu from "../images/icon-gpu.png";
@@ -29,7 +30,8 @@ const FORCE_RELEASE_NOTICE_FOR_TEST = false;
 const shortcutImages = {
   "fnos-home": fnosImage,
   "fnos-media": movieImage,
-  "fnos-photos": photoImage
+  "fnos-photos": photoImage,
+  "fnos-music": musicImage
 };
 
 const els = {

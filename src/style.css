@@ -752,14 +752,14 @@ body.dark .size-tab img {
 
 .quick-actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
   margin-bottom: 12px;
 }
 
 .popup[data-popup-size="large"] .quick-actions {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--large-grid-gap);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
   margin-bottom: 0;
 }
 
@@ -779,9 +779,9 @@ body.dark .size-tab img {
 .quick-action {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-height: 40px;
-  padding: 9px;
+  padding: 9px 6px;
   color: inherit;
   text-decoration: none;
 }

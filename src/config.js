@@ -652,9 +652,11 @@ export function systemShortcuts(config) {
   if (!base) return [];
   const mediaUrl = new URL("/v", base).toString();
   const photosUrl = new URL("/p", base).toString();
+  const musicUrl = new URL("/music", base).toString();
   return [
     { id: "fnos-home", name: "飞牛", url: base, kind: "system", color: "#2563eb", iconKey: "server", pinned: true },
     { id: "fnos-media", name: "影视", url: mediaUrl, kind: "system", color: "#f59e0b", iconKey: "film", pinned: true },
+    { id: "fnos-music", name: "音乐", url: musicUrl, kind: "system", color: "#7c3aed", iconKey: "music", pinned: true },
     { id: "fnos-photos", name: "相册", url: photosUrl, kind: "system", color: "#db2777", iconKey: "image", pinned: true }
   ];
 }
